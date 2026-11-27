@@ -1,0 +1,18 @@
+# Python & PyInstaller build artifacts
+__pycache__/
+*.pyc
+*.pyo
+build/
+dist/
+installer_output/
+
+# Local runtime state / personal user data (never redistribute)
+cookies.txt
+settings.json
+queue.json
+server_queue.json
+*.tmp
+*.part
+
+# Large bundled binaries (copied automatically during build)
+bin/*.exe
