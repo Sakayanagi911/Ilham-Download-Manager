@@ -1,7 +1,8 @@
-# ⬇️ Ilham Download Manager
+# ⬇️ Ilham Download Manager v1.0.1
 
 **Download manager serbaguna untuk Windows — terintegrasi penuh dengan Chrome, Brave, & Edge.**
 
+[![Version](https://img.shields.io/badge/Version-1.0.1-2563EB?style=flat-square)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/tag/v1.0.1)
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=flat-square&logo=windows)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Release](https://img.shields.io/github/v/release/Sakayanagi911/Ilham-Download-Manager?style=flat-square&color=10B981)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)
@@ -24,7 +25,14 @@ Aplikasi downloader desktop ala IDM berbasis **CustomTkinter + Flask + yt-dlp + 
   - **Dokumen, Arsip & File Lain:** PDF, ZIP, RAR, 7Z, EXE, MSI, APK, dll. lewat HTTP Range streaming
 - **Pause / Resume & Retry** — Progres `.part` tersimpan aman jika dijeda atau koneksi terputus
 - **Auto-Sync Cookies Browser (Anti-DPAPI)** — Mendukung video membership YouTube & konten login tanpa export cookies manual
-- **Standalone `.exe` + Windows Installer** — Sudah membawa runtime Python & FFmpeg bawaan, ditambah minimize ke **System Tray** dan proteksi **Single-Instance**
+- **Standalone `.exe` + Windows Installer Ringan (~79.9 MB)** — Sudah membawa runtime Python & **FFmpeg GPL Shared 8.1** bawaan (tetap 100% offline), ditambah minimize ke **System Tray** dan proteksi **Single-Instance**
+
+---
+
+## 🆕 Pembaruan di v1.0.1
+
+- **Ukuran Jauh Lebih Ringan (~50% Lebih Kecil):** Beralih ke **FFmpeg GPL Shared 8.1** (`bin/` turun dari `440.5 MB` → **`190.6 MB`**) dan mengecualikan modul `numpy` yang tidak dipakai (`_internal/` turun `~25.9 MB`). Ukuran installer menyusut dari `153.8 MB` → **`79.9 MB`** (total terinstal `~254.6 MB`) tanpa mengurangi fitur apa pun.
+- **Pembaruan Label Versi (`Version 1.0.1`):** Mengganti badge header aplikasi desktop menjadi **`Version 1.0.1`**, serta menyelaraskan versi pada Browser Extension (`manifest.json`, popup header/footer, dan panel YouTube).
 
 ---
 
@@ -32,13 +40,13 @@ Aplikasi downloader desktop ala IDM berbasis **CustomTkinter + Flask + yt-dlp + 
 
 Tidak perlu menginstal Python, PIP, FFmpeg, atau menjalankan terminal secara manual:
 
-1. Buka halaman **[Releases Terbaru](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)**
-2. Unduh **`IlhamDownloadManager_Setup_1.0.1.exe`** (atau **`IlhamDownloadManager_v1.0.1_Windows.zip`** yang sudah berisi installer + panduan + folder extension)
-3. Jalankan installer hingga selesai, lalu buka **Ilham Download Manager**
-4. Pasang **Browser Extension**:
+1. Buka halaman **[Releases Terbaru (v1.0.1)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)**
+2. Unduh **`IlhamDownloadManager_Setup_1.0.1.exe`** (`79.9 MB`) atau **`IlhamDownloadManager_v1.0.1_Windows.zip`** (`79.5 MB` — berisi installer + `README.txt` + folder extension)
+3. Jika sebelumnya sudah memasang versi lama (`v1.0.0`), **tutup aplikasi terlebih dahulu** lewat klik kanan ikon **System Tray → Keluar**, lalu jalankan installer baru hingga selesai
+4. Pasang atau perbarui **Browser Extension**:
    - Buka `chrome://extensions` (Chrome), `brave://extensions` (Brave), atau `edge://extensions` (Edge)
    - Aktifkan **Developer mode** (pojok kanan atas)
-   - Klik **Load unpacked** lalu pilih folder `browser-extension` dari folder instalasi *(bisa dibuka cepat lewat Start Menu → **Folder Browser Extension**, atau klik kanan ikon System Tray → **Buka Folder Extension**)*
+   - Klik **Load unpacked** lalu pilih folder `browser-extension` dari folder instalasi *(bisa dibuka cepat lewat Start Menu → **Folder Browser Extension**, atau klik kanan ikon System Tray → **Buka Folder Extension**)* — atau klik ikon **Reload** pada kartu extension jika sudah terpasang
 
 > Menutup jendela utama (`×`) pada aplikasi `.exe` akan memperkecil aplikasi ke **System Tray** agar server Port 5000 tetap siap menerima klik dari browser. Klik ganda ikon tray untuk membuka jendela kembali, atau klik kanan → **Keluar** untuk menutup sepenuhnya.
 
@@ -82,8 +90,12 @@ Ilham-Download-Manager/
 ## 🔧 Menjalankan atau Mem-Build dari Source Code
 
 ### 1. Clone Repository & Install Dependencies
-Pastikan **Python 3.10+** dan **FFmpeg** sudah terpasang (`winget install Gyan.FFmpeg`):
+Pastikan **Python 3.10+** dan **FFmpeg** sudah terpasang (disarankan versi GPL Shared agar ukuran build ringan):
+```powershell
+winget install BtbN.FFmpeg.GPL.Shared.8.1
+```
 
+Lalu clone & install dependensi:
 ```powershell
 git clone https://github.com/Sakayanagi911/Ilham-Download-Manager.git
 cd Ilham-Download-Manager
@@ -98,7 +110,7 @@ python app.py
 
 ### 2. Mem-Build Ulang `.exe` & Windows Installer
 1. Pastikan **Inno Setup 6** sudah terpasang (`winget install JRSoftware.InnoSetup`)
-2. Pastikan `ffmpeg.exe` & `ffprobe.exe` ada di `PATH` sistem (atau di folder `bin\`)
+2. Pastikan `ffmpeg.exe`, `ffprobe.exe`, dan library `*.dll` FFmpeg Shared ada di folder `bin\` (atau tersedia di `PATH` sistem)
 3. Jalankan `build.bat` — hasil build bersih siap distribusi akan dibuat di `installer_output\` dan aplikasi portabel di `dist\IlhamDownloadManager\`.
 
 ---
