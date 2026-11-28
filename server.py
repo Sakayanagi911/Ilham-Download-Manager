@@ -761,7 +761,7 @@ def health():
     has_cookies, cookie_count = get_cookies_status(BASE_DIR)
     return jsonify({
         "status": "ok",
-        "version": "2.3",
+        "version": "1.0.1",
         "cookies_synced": has_cookies,
         "cookies_count": cookie_count,
         "ffmpeg_ready": bool(get_ffmpeg_location()),
@@ -779,7 +779,7 @@ def wakeup():
 
 if __name__ == "__main__":
     print("=" * 50)
-    print("  Ilham Download Manager - Backend Server v2.3")
+    print("  Ilham Download Manager - Backend Server v1.0.1")
     print("  Running on http://localhost:5000")
     print("=" * 50)
     print(f"  Download folder: {DOWNLOAD_FOLDER}")

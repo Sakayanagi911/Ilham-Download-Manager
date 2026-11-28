@@ -684,7 +684,7 @@ class App(ctk.CTk):
         ).pack(side="left")
 
         ctk.CTkLabel(
-            title_wrap, text="Development Version",
+            title_wrap, text="Version 1.0.1",
             font=ctk.CTkFont(size=10, weight="bold"),
             fg_color="#3B82F6", text_color="white",
             corner_radius=10, padx=8, pady=2

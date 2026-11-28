@@ -33,7 +33,7 @@ Aplikasi downloader desktop ala IDM berbasis **CustomTkinter + Flask + yt-dlp + 
 Tidak perlu menginstal Python, PIP, FFmpeg, atau menjalankan terminal secara manual:
 
 1. Buka halaman **[Releases Terbaru](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)**
-2. Unduh **`IlhamDownloadManager_Setup_1.0.0.exe`** (atau **`IlhamDownloadManager_v1.0.0_Windows.zip`** yang sudah berisi installer + panduan + folder extension)
+2. Unduh **`IlhamDownloadManager_Setup_1.0.1.exe`** (atau **`IlhamDownloadManager_v1.0.1_Windows.zip`** yang sudah berisi installer + panduan + folder extension)
 3. Jalankan installer hingga selesai, lalu buka **Ilham Download Manager**
 4. Pasang **Browser Extension**:
    - Buka `chrome://extensions` (Chrome), `brave://extensions` (Brave), atau `edge://extensions` (Edge)

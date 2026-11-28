@@ -2,7 +2,7 @@
 title Ilham Download Manager
 color 0B
 echo ============================================================
-echo   Ilham Download Manager v2.4 (IDM Mode)
+echo   Ilham Download Manager v1.0.1 (Version 1.0.1)
 echo ============================================================
 echo.
 echo   Starting GUI + Integrated Backend Server (port 5000)...

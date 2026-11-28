@@ -1,5 +1,5 @@
 ================================================================
-  ILHAM DOWNLOAD MANAGER v1.0.0 - PANDUAN INSTALASI & PEMAKAIAN
+  ILHAM DOWNLOAD MANAGER v1.0.1 - PANDUAN INSTALASI & PEMAKAIAN
 ================================================================
 
 Aplikasi download manager serbaguna untuk Windows (Video YouTube/
@@ -12,7 +12,7 @@ Tidak perlu install Python, terminal, atau setting manual!
 1. CARA INSTALASI APLIKASI (WINDOWS)
 ----------------------------------------------------------------
 1. Klik 2 kali file:
-     IlhamDownloadManager_Setup_1.0.0.exe
+     IlhamDownloadManager_Setup_1.0.1.exe
 2. Ikuti langkah instalasi hingga selesai (Next -> Install -> Finish).
 3. Aplikasi akan otomatis terbuka dan siap digunakan.
 
@@ -70,7 +70,7 @@ C. System Tray (Tetap Aktif di Background):
 ----------------------------------------------------------------
 4. ISI FOLDER DISTRIBUSI (SIAP KIRIM KE TEMAN)
 ----------------------------------------------------------------
-- IlhamDownloadManager_Setup_1.0.0.exe : Installer utama Windows
+- IlhamDownloadManager_Setup_1.0.1.exe : Installer utama Windows
 - browser-extension/                   : Extension untuk Chrome/Brave/Edge
 - README.txt                           : File panduan ini
 

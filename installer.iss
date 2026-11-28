@@ -4,7 +4,7 @@
 ; ═══════════════════════════════════════════════════════════
 
 #define MyAppName "Ilham Download Manager"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.0.1"
 #define MyAppPublisher "Ilham"
 #define MyAppExeName "IlhamDownloadManager.exe"
 

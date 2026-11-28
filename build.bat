@@ -44,28 +44,21 @@ echo.
 echo [4/5] Copying FFmpeg, Browser Extension, and README into app bundle...
 if not exist "dist\IlhamDownloadManager\bin" mkdir "dist\IlhamDownloadManager\bin"
 if exist "bin\ffmpeg.exe" (
-    copy /Y "bin\ffmpeg.exe" "dist\IlhamDownloadManager\bin\ffmpeg.exe" >nul
-    echo   Copied bin\ffmpeg.exe
+    copy /Y "bin\ffmpeg.exe" "dist\IlhamDownloadManager\bin\" >nul
+    if exist "bin\ffprobe.exe" copy /Y "bin\ffprobe.exe" "dist\IlhamDownloadManager\bin\" >nul
+    if exist "bin\*.dll" copy /Y "bin\*.dll" "dist\IlhamDownloadManager\bin\" >nul
+    echo   Copied bundled FFmpeg/FFprobe/DLLs from bin\
 ) else (
     for /f "delims=" %%F in ('where ffmpeg.exe 2^>nul') do (
+        set "FFBIN=%%~dpF"
         copy /Y "%%F" "dist\IlhamDownloadManager\bin\ffmpeg.exe" >nul
-        echo   Copied system FFmpeg: %%F
+        if exist "!FFBIN!ffprobe.exe" copy /Y "!FFBIN!ffprobe.exe" "dist\IlhamDownloadManager\bin\ffprobe.exe" >nul
+        if exist "!FFBIN!*.dll" copy /Y "!FFBIN!*.dll" "dist\IlhamDownloadManager\bin\" >nul
+        echo   Copied system FFmpeg from !FFBIN!
         goto :done_ffmpeg
     )
 )
 :done_ffmpeg
-
-if exist "bin\ffprobe.exe" (
-    copy /Y "bin\ffprobe.exe" "dist\IlhamDownloadManager\bin\ffprobe.exe" >nul
-    echo   Copied bin\ffprobe.exe
-) else (
-    for /f "delims=" %%F in ('where ffprobe.exe 2^>nul') do (
-        copy /Y "%%F" "dist\IlhamDownloadManager\bin\ffprobe.exe" >nul
-        echo   Copied system FFprobe: %%F
-        goto :done_ffprobe
-    )
-)
-:done_ffprobe
 
 if exist "dist\IlhamDownloadManager\browser-extension" rmdir /s /q "dist\IlhamDownloadManager\browser-extension"
 xcopy /E /I /Y /Q "browser-extension" "dist\IlhamDownloadManager\browser-extension" >nul

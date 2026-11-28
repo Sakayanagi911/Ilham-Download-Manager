@@ -15,4 +15,6 @@ server_queue.json
 *.part
 
 # Large bundled binaries (copied automatically during build)
+bin/
 bin/*.exe
+bin/*.dll
