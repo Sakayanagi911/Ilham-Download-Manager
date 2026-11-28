@@ -1,54 +1,62 @@
-# ⬇️ Ilham Download Manager v1.0.1
+# ⬇️ Ilham Download Manager v1.0.1 (Windows & Linux)
 
-**Download manager serbaguna untuk Windows — terintegrasi penuh dengan Chrome, Brave, & Edge.**
+**Download manager serbaguna untuk Windows & Linux — terintegrasi penuh dengan Chrome, Brave, Edge, & Chromium.**
 
 [![Version](https://img.shields.io/badge/Version-1.0.1-2563EB?style=flat-square)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/tag/v1.0.1)
-[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D6?style=flat-square&logo=windows)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)
+[![Windows](https://img.shields.io/badge/Windows-10%20%2F%2011-0078D6?style=flat-square&logo=windows)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)
+[![Linux](https://img.shields.io/badge/Linux-x86__64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Release](https://img.shields.io/github/v/release/Sakayanagi911/Ilham-Download-Manager?style=flat-square&color=10B981)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)
 
 Aplikasi downloader desktop ala IDM berbasis **CustomTkinter + Flask + yt-dlp + FFmpeg** dengan 3 komponen terpadu dalam satu aplikasi:
 
-1. 🖥️ **Desktop GUI App** — Antarmuka modern (*Light/Dark mode*, animasi halus, efek suara UI) dengan jendela konfirmasi & progres ala IDM
+1. 🖥️ **Desktop GUI App** — Antarmuka modern (*Light/Dark mode*, animasi halus, efek suara WAV) dengan jendela konfirmasi & progres ala IDM
 2. 🌐 **Browser Extension (Manifest V3)** — Mendeteksi video player secara otomatis di berbagai situs, klik kanan **Download with Ilham Download Manager**, dan opsi pengalihan unduhan browser (*Save As* / klik download)
-3. ⚙️ **Integrated Backend Server (Port 5000)** — Berjalan otomatis di belakang layar (*System Tray*) tanpa perlu membuka terminal terpisah
+3. ⚙️ **Integrated Backend Server (Port 5000)** — Berjalan otomatis di **System Tray** dengan **Single-Instance Lock** & `/wakeup` tanpa perlu membuka terminal terpisah
 
 ---
 
 ## ✨ Fitur Utama
 
-- **Download Video hingga 4K / 2K / 1080p (Anti-AV1 H.264)** — Otomatis memprioritaskan codec H.264/AAC agar lancar diputar di Windows Media Player & perangkat umum
+- **Download Video hingga 4K / 2K / 1080p (Anti-AV1 H.264)** — Otomatis memprioritaskan codec H.264/AAC agar lancar diputar di semua perangkat
 - **Dukungan Media Universal:**
   - **Video:** MP4 (H.264), MP4 (Auto), MKV (H.264), MKV (Auto), WEBM, atau ekstrak Audio (MP3/M4A/WAV)
-  - **Gambar:** PNG, JPG, WEBP, BMP, ICO, GIF (termasuk konversi otomatis via Pillow)
+  - **Gambar:** PNG, JPG, WEBP, BMP, ICO, GIF (konversi otomatis via Pillow)
   - **Audio:** MP3, M4A, WAV, FLAC, OGG (konversi via FFmpeg)
-  - **Dokumen, Arsip & File Lain:** PDF, ZIP, RAR, 7Z, EXE, MSI, APK, dll. lewat HTTP Range streaming
+  - **Dokumen, Arsip & File Lain:** PDF, ZIP, RAR, 7Z, EXE, DEB, AppImage, APK, dll. lewat HTTP Range streaming
 - **Pause / Resume & Retry** — Progres `.part` tersimpan aman jika dijeda atau koneksi terputus
-- **Auto-Sync Cookies Browser (Anti-DPAPI)** — Mendukung video membership YouTube & konten login tanpa export cookies manual
-- **Standalone `.exe` + Windows Installer Ringan (~79.9 MB)** — Sudah membawa runtime Python & **FFmpeg GPL Shared 8.1** bawaan (tetap 100% offline), ditambah minimize ke **System Tray** dan proteksi **Single-Instance**
+- **Auto-Sync Cookies Browser** — Mendukung video membership YouTube & konten login tanpa export cookies manual
+- **Multi-Platform dalam Satu Repo:** Folder [`windows/`](./windows) dan [`linux/`](./linux) terpisah rapi dengan paket rilis bersama di GitHub Releases
 
 ---
 
-## 🆕 Pembaruan di v1.0.1
+## 📦 Download & Instalasi Cepat (Tanpa Install Python)
 
-- **Ukuran Jauh Lebih Ringan (~50% Lebih Kecil):** Beralih ke **FFmpeg GPL Shared 8.1** (`bin/` turun dari `440.5 MB` → **`190.6 MB`**) dan mengecualikan modul `numpy` yang tidak dipakai (`_internal/` turun `~25.9 MB`). Ukuran installer menyusut dari `153.8 MB` → **`79.9 MB`** (total terinstal `~254.6 MB`) tanpa mengurangi fitur apa pun.
-- **Pembaruan Label Versi (`Version 1.0.1`):** Mengganti badge header aplikasi desktop menjadi **`Version 1.0.1`**, serta menyelaraskan versi pada Browser Extension (`manifest.json`, popup header/footer, dan panel YouTube).
+Unduh installer langsung dari halaman **[Releases Terbaru (v1.0.1)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)**:
 
----
+### 🪟 Windows (10 / 11)
+1. Unduh **`IlhamDownloadManager_Setup_1.0.1.exe`** (`79.9 MB`) atau **`IlhamDownloadManager_v1.0.1_Windows.zip`**
+2. Jalankan installer hingga selesai *(sudah membawa **FFmpeg GPL Shared 8.1**, Port 5000 terintegrasi, & folder `browser-extension/`)*
+3. Jika memperbarui dari `v1.0.0`, tutup aplikasi lama lewat klik kanan ikon **System Tray → Keluar** terlebih dahulu sebelum menjalankan installer baru
 
-## 📦 Download & Instalasi Cepat (Pengguna Windows)
+### 🐧 Linux (`x86_64` / `amd64`)
+- **Ubuntu / Debian / Linux Mint / Pop!_OS (`.deb`):**
+  ```bash
+  sudo apt install ./ilham-download-manager_1.0.1_amd64.deb
+  ```
+- **Semua Distro (Fedora, Arch, Ubuntu, openSUSE — `.AppImage`):**
+  ```bash
+  chmod +x IlhamDownloadManager-1.0.1-x86_64.AppImage
+  ./IlhamDownloadManager-1.0.1-x86_64.AppImage
+  ```
+- Atau unduh **`IlhamDownloadManager_v1.0.1_Linux_x86_64.tar.gz`** / **`IlhamDownloadManager_v1.0.1_Linux_Bundle.zip`**
 
-Tidak perlu menginstal Python, PIP, FFmpeg, atau menjalankan terminal secara manual:
+### 🌐 Pasang Browser Extension (Windows & Linux)
+1. Buka `chrome://extensions` (Chrome), `brave://extensions` (Brave), `edge://extensions` (Edge), atau `chromium://extensions` (Chromium)
+2. Aktifkan **Developer mode** (pojok kanan atas)
+3. Klik **Load unpacked** lalu pilih folder `browser-extension` *(bisa dibuka cepat dari klik kanan ikon System Tray → **Buka Folder Extension**; di Windows juga ada shortcut Start Menu **Folder Browser Extension**, di paket `.deb` Linux ada di `/opt/ilham-download-manager/browser-extension`)*
 
-1. Buka halaman **[Releases Terbaru (v1.0.1)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)**
-2. Unduh **`IlhamDownloadManager_Setup_1.0.1.exe`** (`79.9 MB`) atau **`IlhamDownloadManager_v1.0.1_Windows.zip`** (`79.5 MB` — berisi installer + `README.txt` + folder extension)
-3. Jika sebelumnya sudah memasang versi lama (`v1.0.0`), **tutup aplikasi terlebih dahulu** lewat klik kanan ikon **System Tray → Keluar**, lalu jalankan installer baru hingga selesai
-4. Pasang atau perbarui **Browser Extension**:
-   - Buka `chrome://extensions` (Chrome), `brave://extensions` (Brave), atau `edge://extensions` (Edge)
-   - Aktifkan **Developer mode** (pojok kanan atas)
-   - Klik **Load unpacked** lalu pilih folder `browser-extension` dari folder instalasi *(bisa dibuka cepat lewat Start Menu → **Folder Browser Extension**, atau klik kanan ikon System Tray → **Buka Folder Extension**)* — atau klik ikon **Reload** pada kartu extension jika sudah terpasang
-
-> Menutup jendela utama (`×`) pada aplikasi `.exe` akan memperkecil aplikasi ke **System Tray** agar server Port 5000 tetap siap menerima klik dari browser. Klik ganda ikon tray untuk membuka jendela kembali, atau klik kanan → **Keluar** untuk menutup sepenuhnya.
+> Menutup jendela utama (`×`) akan memperkecil aplikasi ke **System Tray** agar server Port 5000 tetap aktif di background. Klik kanan ikon tray → **Keluar** untuk menutup sepenuhnya.
 
 ---
 
@@ -56,62 +64,72 @@ Tidak perlu menginstal Python, PIP, FFmpeg, atau menjalankan terminal secara man
 
 ```text
 Ilham-Download-Manager/
-├── app.py                   # 🖥️ Desktop GUI + System Tray + Single-Instance + Server terintegrasi
-├── idm_window.py            # 🪟 Jendela Save Location & Live Progress ala IDM
-├── server.py                # ⚙️ Flask backend server (Port 5000) untuk komunikasi extension
-├── downloader_core.py       # 🧠 Logika unduhan video (yt-dlp), direct file HTTP, cookies & FFmpeg
-├── app_paths.py             # 📂 Path resolver lintas mode Development & PyInstaller (.exe)
-├── ui_effects.py            # 🎨 Tema Light/Dark, animasi UI, dan efek suara WAV
-├── generate_ico.py          # 🎯 Generator app_icon.ico multi-resolusi (16px–256px)
-├── generate_icons.py        # 🎯 Generator ikon PNG extension (16px, 48px, 128px)
-├── build_exe.spec           # 🛠️ Konfigurasi PyInstaller one-dir
-├── build.bat                # 🏗️ Skrip build otomatis (.exe + FFmpeg + Inno Setup installer)
-├── installer.iss            # 📦 Skrip Inno Setup 6 Windows Installer
-├── install.bat              # 🔧 Auto-installer dependencies mode Python source
-├── start.bat                # ▶️ Launcher mode Python source
-├── requirements.txt         # 📋 Daftar library Python
-├── README_INSTALL.txt       # 📖 Panduan pengguna akhir (disertakan dalam installer)
-├── app_icon.ico             # 🖼️ Ikon aplikasi Windows
-└── browser-extension/       # 🌐 Extension Chrome / Brave / Edge (Manifest V3)
-    ├── manifest.json
-    ├── background.js
-    ├── content.js
-    ├── popup.html
-    ├── popup.js
-    ├── styles.css
-    └── icons/
-        ├── icon16.png
-        ├── icon48.png
-        └── icon128.png
+├── windows/                     # 🪟 Versi Windows (EXE, Inno Setup, FFmpeg Shared)
+│   ├── app.py
+│   ├── app_paths.py
+│   ├── idm_window.py
+│   ├── server.py
+│   ├── downloader_core.py
+│   ├── ui_effects.py
+│   ├── build_exe.spec / build.bat / installer.iss
+│   ├── install.bat / start.bat
+│   ├── README.md / README_INSTALL.txt
+│   └── browser-extension/
+│
+├── linux/                       # 🐧 Versi Linux (.deb, AppImage, tar.gz, install.sh)
+│   ├── app.py
+│   ├── app_paths.py
+│   ├── idm_window.py
+│   ├── server.py
+│   ├── downloader_core.py
+│   ├── ui_effects.py
+│   ├── build_linux.spec / build_linux.sh / build_deb.sh
+│   ├── install.sh / start.sh
+│   ├── README.md / README_INSTALL.txt
+│   └── browser-extension/
+│
+├── .github/workflows/
+│   └── build-linux.yml          # 🤖 CI otomatis build & upload rilis Linux ke GitHub Releases
+├── .gitignore
+├── .gitattributes
+└── README.md                    # 📖 Dokumentasi utama repository
 ```
 
 ---
 
-## 🔧 Menjalankan atau Mem-Build dari Source Code
+## 🔧 Menjalankan atau Build dari Source Code
 
-### 1. Clone Repository & Install Dependencies
-Pastikan **Python 3.10+** dan **FFmpeg** sudah terpasang (disarankan versi GPL Shared agar ukuran build ringan):
-```powershell
-winget install BtbN.FFmpeg.GPL.Shared.8.1
-```
-
-Lalu clone & install dependensi:
-```powershell
+### Clone Repository
+```bash
 git clone https://github.com/Sakayanagi911/Ilham-Download-Manager.git
 cd Ilham-Download-Manager
-pip install -r requirements.txt
 ```
 
-Lalu jalankan aplikasi:
+### 🪟 Windows (`windows/`)
 ```powershell
+cd windows
+pip install -r requirements.txt
 python app.py
 ```
-*(Atau klik dua kali `start.bat`)*
+Build ulang installer `.exe` *(butuh Inno Setup 6 & FFmpeg GPL Shared)*:
+```powershell
+.\build.bat
+```
+Detail lengkap tersedia di [windows/README.md](./windows/README.md).
 
-### 2. Mem-Build Ulang `.exe` & Windows Installer
-1. Pastikan **Inno Setup 6** sudah terpasang (`winget install JRSoftware.InnoSetup`)
-2. Pastikan `ffmpeg.exe`, `ffprobe.exe`, dan library `*.dll` FFmpeg Shared ada di folder `bin\` (atau tersedia di `PATH` sistem)
-3. Jalankan `build.bat` — hasil build bersih siap distribusi akan dibuat di `installer_output\` dan aplikasi portabel di `dist\IlhamDownloadManager\`.
+### 🐧 Linux (`linux/`)
+```bash
+cd linux
+chmod +x install.sh start.sh
+./install.sh
+./start.sh
+```
+Build ulang paket `.deb` / `.tar.gz` / `AppImage`:
+```bash
+chmod +x build_linux.sh build_deb.sh
+./build_linux.sh
+```
+Detail lengkap tersedia di [linux/README.md](./linux/README.md).
 
 ---
 
@@ -134,9 +152,10 @@ python app.py
 
 ---
 
-## 📜 Lisensi & Penggunaan
-
-Project ini dibuat untuk penggunaan pribadi dan edukasi. Gunakan secara bertanggung jawab dan patuhi ketentuan layanan dari masing-masing situs yang diunduh.
+## 🆕 Changelog v1.0.1
+- **Multi-Platform (Windows + Linux):** Penambahan port penuh untuk Linux (`xdg-open`, File Manager DBus reveal, `pw-play`/`paplay`/`aplay` WAV audio, `fcntl.flock` lock, deteksi browser native/Flatpak/Snap, ikon PNG, skrip `install.sh`, paket `.deb`, & `AppImage`).
+- **Windows Lebih Ringan (~50%):** Beralih ke **FFmpeg GPL Shared 8.1** & mengecualikan `numpy` sehingga installer menyusut dari `153.8 MB` → **`79.9 MB`** (`~254.6 MB` terinstal).
+- **Label Versi Selaras:** Badge Desktop App & Browser Extension diperbarui ke **`Version 1.0.1`**.
 
 ---
 

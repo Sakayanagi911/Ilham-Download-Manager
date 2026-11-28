@@ -1,20 +1,29 @@
-# Python & PyInstaller build artifacts
+# Python & PyInstaller build artifacts (across root, windows/, and linux/)
+**/__pycache__/
 __pycache__/
 *.pyc
 *.pyo
-build/
-dist/
-installer_output/
+**/.venv/
+**/venv/
+**/build/
+**/dist/
+**/installer_output/
+**/AppDir/
+**/build_appdir/
+**/build_deb/
+*.AppImage
+*.deb
+*.tar.gz
 
 # Local runtime state / personal user data (never redistribute)
 cookies.txt
 settings.json
 queue.json
 server_queue.json
+*.lock
 *.tmp
 *.part
 
 # Large bundled binaries (copied automatically during build)
-bin/
-bin/*.exe
-bin/*.dll
+**/bin/
+**/lib/
