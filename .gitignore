@@ -20,6 +20,7 @@ cookies.txt
 settings.json
 queue.json
 server_queue.json
+history.json
 *.lock
 *.tmp
 *.part

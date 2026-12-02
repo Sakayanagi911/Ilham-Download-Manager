@@ -1,12 +1,11 @@
 """
-Ilham Download Manager - UI Theme Palette, Animations & Soft Synthesized Sound Effects
-Provides a crisp, bright modern color palette (with seamless Dark mode),
-smooth Tkinter/CustomTkinter animation helpers, and gentle in-memory WAV chimes
-that stay permanently active.
+Ilham Download Manager - Luxury Obsidian & Pearl UI Palette, Typography,
+HiDPI Brand Logo Loader, Smooth Animations & Toggleable Sound Effects.
 """
 
 import io
 import math
+import os
 import struct
 import wave
 
@@ -15,42 +14,76 @@ try:
 except ImportError:
     winsound = None
 
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
 
-# ─── Modern Bright (Default) + Dark Color Palette ───
-# Each tuple is (light_color, dark_color)
+
+# ─── Luxury Pearl (Light) + Obsidian Sapphire (Dark) Palette ───
 THEME = {
-    "bg": ("#F1F5F9", "#0F172A"),
-    "surface": ("#FFFFFF", "#1E293B"),
-    "surface_alt": ("#F8FAFC", "#162032"),
-    "border": ("#E2E8F0", "#334155"),
-    "header": ("#1D4ED8", "#0F172A"),
-    "header_accent": ("#2563EB", "#1E293B"),
+    "bg": ("#F3F6FC", "#090D16"),
+    "surface": ("#FFFFFF", "#111827"),
+    "surface_alt": ("#F8FAFF", "#161F30"),
+    "border": ("#E2E8F0", "#1F2937"),
+    "header": ("#0B1120", "#060913"),
+    "header_accent": ("#172554", "#111827"),
+    "gold": ("#D97706", "#FBBF24"),
     "text": ("#0F172A", "#F8FAFC"),
     "text_muted": ("#64748B", "#94A3B8"),
     "primary": ("#2563EB", "#3B82F6"),
     "primary_hover": ("#1D4ED8", "#2563EB"),
-    "success": ("#10B981", "#10B981"),
-    "success_hover": ("#059669", "#059669"),
-    "warning": ("#F59E0B", "#F59E0B"),
-    "warning_hover": ("#D97706", "#D97706"),
-    "danger": ("#EF4444", "#EF4444"),
-    "danger_hover": ("#DC2626", "#DC2626"),
-    "neutral_btn": ("#E2E8F0", "#334155"),
-    "neutral_btn_hover": ("#CBD5E1", "#475569"),
-    "neutral_btn_text": ("#1E293B", "#F1F5F9"),
-    "progress_track": ("#E2E8F0", "#334155"),
+    "success": ("#059669", "#10B981"),
+    "success_hover": ("#047857", "#059669"),
+    "warning": ("#D97706", "#F59E0B"),
+    "warning_hover": ("#B45309", "#D97706"),
+    "danger": ("#DC2626", "#EF4444"),
+    "danger_hover": ("#B91C1C", "#DC2626"),
+    "neutral_btn": ("#E8EEF7", "#1E293B"),
+    "neutral_btn_hover": ("#D6E1F0", "#334155"),
+    "neutral_btn_text": ("#0F172A", "#F1F5F9"),
+    "progress_track": ("#E2E8F0", "#1F2937"),
     "progress_fill": ("#2563EB", "#3B82F6"),
-    "input_bg": ("#F8FAFC", "#0F172A"),
+    "input_bg": ("#F8FAFF", "#0D1422"),
+    "tab_bg": ("#E6ECF5", "#111827"),
+    "tab_active": ("#FFFFFF", "#1E293B"),
 }
 
 SPINNER_FRAMES = ("◐", "◓", "◑", "◒")
 
 
+def load_brand_logo(ctk_module, size: tuple[int, int] = (32, 32)):
+    """Load crisp HiDPI CTkImage for header branding without raising on missing assets."""
+    if Image is None:
+        return None
+    try:
+        from app_paths import get_logo_path
+        logo_path = get_logo_path()
+        if not os.path.isfile(logo_path):
+            return None
+        pil_img = Image.open(logo_path).convert("RGBA")
+        return ctk_module.CTkImage(light_image=pil_img, dark_image=pil_img, size=size)
+    except Exception:
+        return None
+
+
+def load_mascot_image(ctk_module, size: tuple[int, int] = (116, 116), badge: bool = False):
+    """Load crisp HiDPI CTkImage for the chibi anime mascot (full-body or circular badge)."""
+    if Image is None:
+        return None
+    try:
+        from app_paths import get_mascot_badge_path, get_mascot_path
+        img_path = get_mascot_badge_path() if badge else get_mascot_path()
+        if not os.path.isfile(img_path):
+            return None
+        pil_img = Image.open(img_path).convert("RGBA")
+        return ctk_module.CTkImage(light_image=pil_img, dark_image=pil_img, size=size)
+    except Exception:
+        return None
+
+
 def _synthesize_chime_wav(notes: list[tuple[float, float, float]], sample_rate: int = 22050) -> bytes:
-    """
-    Generate a soft, pleasant sine-bell WAV byte buffer in memory.
-    notes: list of (frequency_hz, duration_sec, volume_0_to_1)
-    """
+    """Generate a soft, pleasant sine-bell WAV byte buffer in memory."""
     frames = bytearray()
     for freq, dur, vol in notes:
         total_samples = max(1, int(sample_rate * dur))
@@ -59,7 +92,6 @@ def _synthesize_chime_wav(notes: list[tuple[float, float, float]], sample_rate: 
             t = i / sample_rate
             fade_in = min(1.0, i / attack)
             decay = math.exp(-t * (15.0 / max(0.06, dur)))
-            # Fundamental + soft 2nd harmonic for a warm marimba/bell chime
             sample = (
                 0.82 * math.sin(2.0 * math.pi * freq * t)
                 + 0.18 * math.sin(2.0 * math.pi * (freq * 2.0) * t)
@@ -78,9 +110,14 @@ def _synthesize_chime_wav(notes: list[tuple[float, float, float]], sample_rate: 
 
 
 class SoundFX:
-    """Non-blocking, permanently enabled soft UI chimes for Windows."""
+    """Non-blocking synthesized UI chimes on Windows, toggleable via Settings."""
 
     _cache: dict[str, bytes] = {}
+    enabled: bool = True
+
+    @classmethod
+    def set_enabled(cls, value: bool):
+        cls.enabled = bool(value)
 
     @classmethod
     def _ensure_cache(cls):
@@ -106,7 +143,7 @@ class SoundFX:
 
     @classmethod
     def play(cls, name: str):
-        if winsound is None:
+        if not cls.enabled or winsound is None:
             return
         try:
             cls._ensure_cache()
@@ -133,7 +170,6 @@ def animate_fade_in(window, duration_ms: int = 160, steps: int = 8):
             if not window.winfo_exists() or getattr(window, "_fade_gen", 0) != gen:
                 return
             progress = min(1.0, idx / max(1, steps))
-            # Ease-out cubic curve
             eased = 1.0 - (1.0 - progress) ** 3
             window.attributes("-alpha", 0.08 + 0.92 * eased)
             if idx < steps:
@@ -255,4 +291,3 @@ class SmoothProgressController:
         self.current += diff * 0.34
         self._apply(self.current)
         self._schedule_tick()
-

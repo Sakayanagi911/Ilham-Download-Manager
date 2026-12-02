@@ -25,7 +25,10 @@ from ui_effects import (
     SmoothProgressController,
     animate_fade_in,
     flash_widget_border,
+    load_brand_logo,
+    load_mascot_image,
 )
+from i18n import t, DEFAULT_LANGUAGE
 from downloader_core import (
     QUALITY_OPTIONS,
     FORMAT_OPTIONS,
@@ -75,6 +78,7 @@ class IDMDownloadWindow(ctk.CTkToplevel):
         user_agent: str = "",
         media_category: str = "",
         detected_ext: str = "",
+        language: str = DEFAULT_LANGUAGE,
         existing_item=None,
         on_start_download=None,
         on_download_later=None,
@@ -82,6 +86,7 @@ class IDMDownloadWindow(ctk.CTkToplevel):
     ):
         super().__init__(master)
         self.configure(fg_color=THEME["bg"])
+        self.lang = language or DEFAULT_LANGUAGE
 
         self.url = url
         from app_paths import get_data_dir
@@ -151,9 +156,9 @@ class IDMDownloadWindow(ctk.CTkToplevel):
         self._progress_anim = None
         self.main_card = None
 
-        self.title("Download File Info — Ilham DM" if self.phase == "prompt" else "Downloading — Ilham DM")
-        self.geometry("640x510")
-        self.minsize(580, 470)
+        self.title(t("idm_prompt_win", self.lang) if self.phase == "prompt" else t("idm_progress_win", self.lang))
+        self.geometry("650x525")
+        self.minsize(590, 480)
         self.resizable(True, False)
         try:
             from app_paths import get_icon_path
@@ -210,18 +215,27 @@ class IDMDownloadWindow(ctk.CTkToplevel):
     def _build_prompt_ui(self):
         self._clear_container()
 
-        hdr = ctk.CTkFrame(self.container, fg_color=THEME["header"], height=52, corner_radius=0)
+        hdr = ctk.CTkFrame(self.container, fg_color=THEME["header"], height=54, corner_radius=0)
         hdr.pack(fill="x")
         hdr.pack_propagate(False)
 
+        brand_wrap = ctk.CTkFrame(hdr, fg_color="transparent")
+        brand_wrap.pack(side="left", padx=16)
+        self._hdr_logo_img = load_mascot_image(ctk, (28, 28), badge=True) or load_brand_logo(ctk, (26, 26))
+        if self._hdr_logo_img is not None:
+            try:
+                ctk.CTkLabel(brand_wrap, image=self._hdr_logo_img, text="").pack(side="left", padx=(0, 9))
+            except Exception:
+                self._hdr_logo_img = None
         ctk.CTkLabel(
-            hdr, text="📥  Download File Info",
-            font=ctk.CTkFont(size=16, weight="bold"), text_color="white"
-        ).pack(side="left", padx=16)
+            brand_wrap, text=t("idm_hdr_info", self.lang),
+            font=ctk.CTkFont(family="Segoe UI", size=15, weight="bold"), text_color="white"
+        ).pack(side="left")
 
         self.prompt_pill = ctk.CTkLabel(
-            hdr, text="Pilih Lokasi Unduhan", font=ctk.CTkFont(size=11, weight="bold"),
-            fg_color="#3B82F6", text_color="white", corner_radius=10, padx=10, pady=2
+            hdr, text=t("idm_hdr_pill", self.lang),
+            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
+            fg_color="#1E3A8A", text_color="#E0E7FF", corner_radius=12, padx=11, pady=3
         )
         self.prompt_pill.pack(side="right", padx=16)
 
@@ -235,46 +249,48 @@ class IDMDownloadWindow(ctk.CTkToplevel):
         card.pack(fill="both", expand=True, padx=16, pady=(14, 10))
 
         body = ctk.CTkFrame(card, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=16, pady=14)
+        body.pack(fill="both", expand=True, padx=18, pady=15)
 
         # URL
         ctk.CTkLabel(
-            body, text="Tautan Media", font=ctk.CTkFont(size=11, weight="bold"),
+            body, text=t("idm_media_link", self.lang),
+            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
             text_color=THEME["text_muted"]
         ).pack(anchor="w")
         url_entry = ctk.CTkEntry(
-            body, height=32, font=ctk.CTkFont(size=11),
+            body, height=34, font=ctk.CTkFont(family="Segoe UI", size=11),
             fg_color=THEME["input_bg"], border_color=THEME["border"],
-            text_color=THEME["text_muted"], corner_radius=8
+            text_color=THEME["text_muted"], corner_radius=9
         )
         url_entry.insert(0, self.url)
         url_entry.configure(state="readonly")
-        url_entry.pack(fill="x", pady=(3, 8))
+        url_entry.pack(fill="x", pady=(3, 9))
 
         # Info preview strip
         self.preview_pill = ctk.CTkFrame(
             body, fg_color=THEME["surface_alt"], border_width=1,
-            border_color=THEME["border"], corner_radius=8
+            border_color=THEME["border"], corner_radius=9
         )
         self.preview_pill.pack(fill="x", pady=(0, 10))
 
         self.preview_info_label = ctk.CTkLabel(
             self.preview_pill,
-            text="🔍 Mengambil info video & ukuran file...",
-            font=ctk.CTkFont(size=11, weight="bold"),
+            text=t("idm_fetching_info", self.lang),
+            font=ctk.CTkFont(family="Segoe UI", size=11, weight="bold"),
             text_color="#D97706",
             anchor="w",
         )
-        self.preview_info_label.pack(fill="x", padx=10, pady=6)
+        self.preview_info_label.pack(fill="x", padx=12, pady=7)
 
         # Filename
         ctk.CTkLabel(
-            body, text="Nama File", font=ctk.CTkFont(size=12, weight="bold"),
+            body, text=t("idm_filename", self.lang),
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             text_color=THEME["text"]
         ).pack(anchor="w")
         self.filename_entry = ctk.CTkEntry(
-            body, placeholder_text="Otomatis mengikuti judul video...",
-            height=36, corner_radius=8,
+            body, placeholder_text=t("idm_filename_ph", self.lang),
+            height=36, corner_radius=9, font=ctk.CTkFont(family="Segoe UI", size=12),
             fg_color=THEME["input_bg"], border_color=THEME["border"],
             text_color=THEME["text"]
         )
@@ -287,14 +303,15 @@ class IDMDownloadWindow(ctk.CTkToplevel):
 
         # Save To Folder
         ctk.CTkLabel(
-            body, text="Simpan ke Folder", font=ctk.CTkFont(size=12, weight="bold"),
+            body, text=t("idm_save_folder", self.lang),
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             text_color=THEME["text"]
         ).pack(anchor="w")
         folder_row = ctk.CTkFrame(body, fg_color="transparent")
         folder_row.pack(fill="x", pady=(3, 12))
 
         self.folder_entry = ctk.CTkEntry(
-            folder_row, height=36, corner_radius=8,
+            folder_row, height=36, corner_radius=9, font=ctk.CTkFont(family="Segoe UI", size=12),
             fg_color=THEME["input_bg"], border_color=THEME["border"],
             text_color=THEME["text"]
         )
@@ -302,9 +319,10 @@ class IDMDownloadWindow(ctk.CTkToplevel):
         self.folder_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
         ctk.CTkButton(
-            folder_row, text="📁 Browse...", width=110, height=36, corner_radius=8,
+            folder_row, text=t("idm_browse", self.lang), width=116, height=36, corner_radius=9,
+            border_width=1, border_color=THEME["border"],
             fg_color=THEME["neutral_btn"], hover_color=THEME["neutral_btn_hover"],
-            text_color=THEME["neutral_btn_text"], font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=THEME["neutral_btn_text"], font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             command=self._browse_folder
         ).pack(side="left")
 
@@ -315,12 +333,13 @@ class IDMDownloadWindow(ctk.CTkToplevel):
         self.prompt_q_col = ctk.CTkFrame(self.prompt_opts_row, fg_color="transparent")
         self.prompt_q_col.pack(side="left", fill="x", expand=True, padx=(0, 8))
         ctk.CTkLabel(
-            self.prompt_q_col, text="Kualitas", font=ctk.CTkFont(size=12, weight="bold"),
+            self.prompt_q_col, text=t("quality_label", self.lang),
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             text_color=THEME["text"]
         ).pack(anchor="w")
         self.prompt_quality_menu = ctk.CTkOptionMenu(
             self.prompt_q_col, variable=self.quality_var, values=QUALITY_OPTIONS,
-            height=34, corner_radius=8,
+            height=36, corner_radius=9, font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             fg_color=THEME["primary"], button_color=THEME["primary_hover"],
             button_hover_color=THEME["primary_hover"],
             command=self._on_prompt_option_change
@@ -330,13 +349,14 @@ class IDMDownloadWindow(ctk.CTkToplevel):
         self.prompt_f_col = ctk.CTkFrame(self.prompt_opts_row, fg_color="transparent")
         self.prompt_f_col.pack(side="left", fill="x", expand=True, padx=(8, 0))
         self.prompt_format_title = ctk.CTkLabel(
-            self.prompt_f_col, text="Format Output", font=ctk.CTkFont(size=12, weight="bold"),
+            self.prompt_f_col, text=t("idm_output_format", self.lang),
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             text_color=THEME["text"]
         )
         self.prompt_format_title.pack(anchor="w")
         self.prompt_format_menu = ctk.CTkOptionMenu(
             self.prompt_f_col, variable=self.format_var, values=FORMAT_OPTIONS,
-            height=34, corner_radius=8,
+            height=36, corner_radius=9, font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             fg_color=THEME["primary"], button_color=THEME["primary_hover"],
             button_hover_color=THEME["primary_hover"],
             command=self._on_prompt_option_change
@@ -350,23 +370,24 @@ class IDMDownloadWindow(ctk.CTkToplevel):
         btns.pack(fill="x", padx=16, pady=(0, 14))
 
         ctk.CTkButton(
-            btns, text="⬇️  Mulai Unduh", height=42, corner_radius=10,
-            font=ctk.CTkFont(size=13, weight="bold"),
+            btns, text=t("idm_start_dl", self.lang), height=44, corner_radius=11,
+            font=ctk.CTkFont(family="Segoe UI", size=13, weight="bold"),
             fg_color=THEME["success"], hover_color=THEME["success_hover"],
             command=self._handle_start_download
         ).pack(side="left", fill="x", expand=True, padx=(0, 8))
 
         ctk.CTkButton(
-            btns, text="⏳ Unduh Nanti", width=135, height=42, corner_radius=10,
+            btns, text=t("idm_dl_later", self.lang), width=142, height=44, corner_radius=11,
             fg_color=THEME["primary"], hover_color=THEME["primary_hover"],
-            font=ctk.CTkFont(size=12, weight="bold"),
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             command=self._handle_download_later
         ).pack(side="left", padx=(0, 8))
 
         ctk.CTkButton(
-            btns, text="✕ Batal", width=95, height=42, corner_radius=10,
+            btns, text=t("idm_cancel", self.lang), width=98, height=44, corner_radius=11,
+            border_width=1, border_color=THEME["border"],
             fg_color=THEME["neutral_btn"], hover_color=THEME["neutral_btn_hover"],
-            text_color=THEME["neutral_btn_text"], font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=THEME["neutral_btn_text"], font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             command=self._handle_prompt_cancel
         ).pack(side="left")
 
@@ -402,20 +423,20 @@ class IDMDownloadWindow(ctk.CTkToplevel):
             if self.prompt_q_col.winfo_manager() != "pack":
                 self.prompt_q_col.pack(side="left", fill="x", expand=True, padx=(0, 8), before=self.prompt_f_col)
             self.prompt_f_col.pack_configure(padx=(8, 0))
-            self.prompt_format_title.configure(text="Format Output")
-            self.prompt_pill.configure(text="🎬 Video / Stream", fg_color="#3B82F6")
+            self.prompt_format_title.configure(text=t("idm_output_format", self.lang))
+            self.prompt_pill.configure(text=t("idm_cat_video", self.lang), fg_color="#1D4ED8")
         else:
             if self.prompt_q_col.winfo_manager() == "pack":
                 self.prompt_q_col.pack_forget()
             self.prompt_f_col.pack_configure(padx=(0, 0))
             if cat == "image":
-                self.prompt_format_title.configure(text="Format Gambar")
-                self.prompt_pill.configure(text="🖼️ Unduh Gambar", fg_color="#059669")
+                self.prompt_format_title.configure(text=t("format_image", self.lang))
+                self.prompt_pill.configure(text=t("idm_cat_image", self.lang), fg_color="#059669")
             elif cat == "audio":
-                self.prompt_format_title.configure(text="Format Audio")
-                self.prompt_pill.configure(text="🎵 Unduh Audio", fg_color="#7C3AED")
+                self.prompt_format_title.configure(text=t("format_audio", self.lang))
+                self.prompt_pill.configure(text=t("idm_cat_audio", self.lang), fg_color="#7C3AED")
             else:
-                self.prompt_format_title.configure(text="Tipe File")
+                self.prompt_format_title.configure(text=t("format_file", self.lang))
                 badge = format_category_badge(cat, self.detected_ext)
                 self.prompt_pill.configure(text=f"📦 {badge}", fg_color="#0F766E")
 
@@ -465,7 +486,7 @@ class IDMDownloadWindow(ctk.CTkToplevel):
             self._recalculate_preview_from_cache()
         elif hasattr(self, "preview_info_label") and self.preview_info_label.winfo_exists():
             self.preview_info_label.configure(
-                text=f"🔍 Mengambil info ukuran untuk {self.quality_var.get()}...",
+                text=t("idm_fetching_size", self.lang, quality=self.quality_var.get()),
                 text_color="#D97706",
             )
 
@@ -657,7 +678,7 @@ class IDMDownloadWindow(ctk.CTkToplevel):
         if self.phase != "prompt" or not self.winfo_exists():
             return
         self.preview_info_label.configure(
-            text="ℹ️ Info ukuran file akan tampil otomatis saat unduhan berjalan.",
+            text=t("idm_preview_fallback", self.lang),
             text_color=THEME["text_muted"],
         )
 
@@ -667,21 +688,29 @@ class IDMDownloadWindow(ctk.CTkToplevel):
 
     def _build_progress_ui(self):
         self._clear_container()
-        self.title("Downloading — Ilham Download Manager")
-        self.geometry("640x520")
+        self.title(t("idm_progress_win", self.lang))
+        self.geometry("650x530")
 
-        hdr = ctk.CTkFrame(self.container, fg_color=THEME["header"], height=50, corner_radius=0)
+        hdr = ctk.CTkFrame(self.container, fg_color=THEME["header"], height=54, corner_radius=0)
         hdr.pack(fill="x")
         hdr.pack_propagate(False)
+        prog_brand = ctk.CTkFrame(hdr, fg_color="transparent")
+        prog_brand.pack(side="left", padx=16)
+        self._prog_logo_img = load_mascot_image(ctk, (28, 28), badge=True) or load_brand_logo(ctk, (26, 26))
+        if self._prog_logo_img is not None:
+            try:
+                ctk.CTkLabel(prog_brand, image=self._prog_logo_img, text="").pack(side="left", padx=(0, 9))
+            except Exception:
+                self._prog_logo_img = None
         self.hdr_label = ctk.CTkLabel(
-            hdr, text="⬇️  Download Progress",
-            font=ctk.CTkFont(size=15, weight="bold"), text_color="white"
+            prog_brand, text=t("idm_prog_hdr", self.lang),
+            font=ctk.CTkFont(family="Segoe UI", size=15, weight="bold"), text_color="white"
         )
-        self.hdr_label.pack(side="left", padx=16)
+        self.hdr_label.pack(side="left")
 
         self.hdr_badge = ctk.CTkLabel(
-            hdr, text="ACTIVE", font=ctk.CTkFont(size=10, weight="bold"),
-            fg_color="#3B82F6", text_color="white", corner_radius=10, padx=10, pady=2
+            hdr, text="ACTIVE", font=ctk.CTkFont(family="Segoe UI", size=10, weight="bold"),
+            fg_color="#1E3A8A", text_color="white", corner_radius=12, padx=11, pady=3
         )
         self.hdr_badge.pack(side="right", padx=16)
 
@@ -695,18 +724,18 @@ class IDMDownloadWindow(ctk.CTkToplevel):
         self.main_card.pack(fill="both", expand=True, padx=16, pady=(12, 10))
 
         body = ctk.CTkFrame(self.main_card, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=16, pady=14)
+        body.pack(fill="both", expand=True, padx=18, pady=15)
 
         # Title + URL
         self.win_title_label = ctk.CTkLabel(
-            body, text=self.preview_title or "Fetching video info...",
-            font=ctk.CTkFont(size=14, weight="bold"), text_color=THEME["text"],
+            body, text=self.preview_title or "Fetching info...",
+            font=ctk.CTkFont(family="Segoe UI", size=14, weight="bold"), text_color=THEME["text"],
             anchor="w", wraplength=575
         )
         self.win_title_label.pack(fill="x", pady=(0, 2))
 
         self.win_url_label = ctk.CTkLabel(
-            body, text=self.url, font=ctk.CTkFont(size=10),
+            body, text=self.url, font=ctk.CTkFont(family="Segoe UI", size=10),
             text_color=THEME["text_muted"], anchor="w", wraplength=575
         )
         self.win_url_label.pack(fill="x", pady=(0, 10))
@@ -724,7 +753,7 @@ class IDMDownloadWindow(ctk.CTkToplevel):
         self._progress_anim = SmoothProgressController(self, self.win_progress_bar, initial=0.0)
 
         self.win_percent_label = ctk.CTkLabel(
-            prog_row, text="0.0%", font=ctk.CTkFont(size=14, weight="bold"),
+            prog_row, text="0.0%", font=ctk.CTkFont(family="Segoe UI", size=14, weight="bold"),
             text_color=THEME["primary"], width=64
         )
         self.win_percent_label.pack(side="left")
@@ -740,30 +769,30 @@ class IDMDownloadWindow(ctk.CTkToplevel):
 
         self.stat_vars = {}
         rows = [
-            ("📊 Status", "status", "⚡ Speed", "speed"),
-            ("📦 File Size", "file_size", "⏱️ Time Left", "eta"),
-            ("⬇️ Downloaded", "downloaded", "🕒 Elapsed", "elapsed"),
-            ("🎞️ Format", "quality_fmt", "🔄 Resume", "resume"),
+            (t("idm_stat_status", self.lang), "status", t("idm_stat_speed", self.lang), "speed"),
+            (t("idm_stat_size", self.lang), "file_size", t("idm_stat_eta", self.lang), "eta"),
+            (t("idm_stat_dl", self.lang), "downloaded", t("idm_stat_elapsed", self.lang), "elapsed"),
+            (t("idm_stat_fmt", self.lang), "quality_fmt", t("idm_stat_resume", self.lang), "resume"),
         ]
 
         for r_idx, (l1, k1, l2, k2) in enumerate(rows):
             ctk.CTkLabel(
-                stats_card, text=f"{l1}:", font=ctk.CTkFont(size=11),
+                stats_card, text=f"{l1}:", font=ctk.CTkFont(family="Segoe UI", size=11),
                 text_color=THEME["text_muted"], anchor="w"
             ).grid(row=r_idx, column=0, sticky="w", padx=(12, 6), pady=6)
             v1 = ctk.CTkLabel(
-                stats_card, text="-", font=ctk.CTkFont(size=12, weight="bold"),
+                stats_card, text="-", font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
                 text_color=THEME["text"], anchor="w"
             )
             v1.grid(row=r_idx, column=1, sticky="w", padx=(0, 14), pady=6)
             self.stat_vars[k1] = v1
 
             ctk.CTkLabel(
-                stats_card, text=f"{l2}:", font=ctk.CTkFont(size=11),
+                stats_card, text=f"{l2}:", font=ctk.CTkFont(family="Segoe UI", size=11),
                 text_color=THEME["text_muted"], anchor="w"
             ).grid(row=r_idx, column=2, sticky="w", padx=(6, 6), pady=6)
             v2 = ctk.CTkLabel(
-                stats_card, text="-", font=ctk.CTkFont(size=12, weight="bold"),
+                stats_card, text="-", font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
                 text_color=THEME["text"], anchor="w"
             )
             v2.grid(row=r_idx, column=3, sticky="w", padx=(0, 12), pady=6)
@@ -771,26 +800,26 @@ class IDMDownloadWindow(ctk.CTkToplevel):
 
         # Save path row
         ctk.CTkLabel(
-            stats_card, text="📁 Save To:", font=ctk.CTkFont(size=11),
+            stats_card, text=f"{t('idm_save_to', self.lang)}:", font=ctk.CTkFont(family="Segoe UI", size=11),
             text_color=THEME["text_muted"], anchor="w"
         ).grid(row=4, column=0, sticky="w", padx=(12, 6), pady=(4, 10))
         self.win_save_label = ctk.CTkLabel(
-            stats_card, text=self.save_folder, font=ctk.CTkFont(size=11),
+            stats_card, text=self.save_folder, font=ctk.CTkFont(family="Segoe UI", size=11),
             text_color=THEME["text"], anchor="w", wraplength=470
         )
         self.win_save_label.grid(row=4, column=1, columnspan=3, sticky="w", padx=(0, 12), pady=(4, 10))
 
         # Notice label
         self.win_notice_label = ctk.CTkLabel(
-            body, text="", font=ctk.CTkFont(size=11),
+            body, text="", font=ctk.CTkFont(family="Segoe UI", size=11),
             text_color=THEME["text_muted"], anchor="w", wraplength=575, justify="left"
         )
         self.win_notice_label.pack(fill="x", pady=(0, 6))
 
         # Auto-close checkbox
         ctk.CTkCheckBox(
-            body, text="Tutup jendela ini otomatis saat unduhan selesai",
-            variable=self.close_on_complete_var, font=ctk.CTkFont(size=11),
+            body, text=t("idm_auto_close", self.lang),
+            variable=self.close_on_complete_var, font=ctk.CTkFont(family="Segoe UI", size=11),
             text_color=THEME["text_muted"]
         ).pack(anchor="w", pady=(2, 2))
 
@@ -799,42 +828,44 @@ class IDMDownloadWindow(ctk.CTkToplevel):
         btn_bar.pack(fill="x", padx=16, pady=(0, 14))
 
         self.win_pause_btn = ctk.CTkButton(
-            btn_bar, text="⏸️ Pause", width=115, height=40, corner_radius=10,
+            btn_bar, text=t("item_pause", self.lang), width=116, height=40, corner_radius=10,
             fg_color=THEME["warning"], hover_color=THEME["warning_hover"],
-            font=ctk.CTkFont(size=12, weight="bold"),
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             command=self._on_pause_resume_click
         )
         self.win_pause_btn.pack(side="left", padx=(0, 6))
 
         self.win_cancel_btn = ctk.CTkButton(
-            btn_bar, text="✕ Cancel", width=95, height=40, corner_radius=10,
+            btn_bar, text=t("idm_cancel", self.lang), width=96, height=40, corner_radius=10,
             fg_color=THEME["danger"], hover_color=THEME["danger_hover"],
-            font=ctk.CTkFont(size=12, weight="bold"),
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             command=self._on_cancel_click
         )
         self.win_cancel_btn.pack(side="left", padx=(0, 6))
 
         self.win_open_file_btn = ctk.CTkButton(
-            btn_bar, text="📂 Open File", width=115, height=40, corner_radius=10,
+            btn_bar, text=t("idm_open_file", self.lang), width=118, height=40, corner_radius=10,
             fg_color=THEME["success"], hover_color=THEME["success_hover"],
-            font=ctk.CTkFont(size=12, weight="bold"),
+            font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             state="disabled",
             command=self._on_open_file_click
         )
         self.win_open_file_btn.pack(side="left", padx=(0, 6))
 
         self.win_open_folder_btn = ctk.CTkButton(
-            btn_bar, text="📁 Folder", width=105, height=40, corner_radius=10,
+            btn_bar, text=t("idm_folder", self.lang), width=106, height=40, corner_radius=10,
+            border_width=1, border_color=THEME["border"],
             fg_color=THEME["neutral_btn"], hover_color=THEME["neutral_btn_hover"],
-            text_color=THEME["neutral_btn_text"], font=ctk.CTkFont(size=12, weight="bold"),
+            text_color=THEME["neutral_btn_text"], font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             command=self._on_open_folder_click
         )
         self.win_open_folder_btn.pack(side="left", padx=(0, 6))
 
         ctk.CTkButton(
-            btn_bar, text="Hide", width=70, height=40, corner_radius=10,
+            btn_bar, text=t("idm_hide", self.lang), width=76, height=40, corner_radius=10,
+            border_width=1, border_color=THEME["border"],
             fg_color=THEME["neutral_btn"], hover_color=THEME["neutral_btn_hover"],
-            text_color=THEME["neutral_btn_text"],
+            text_color=THEME["neutral_btn_text"], font=ctk.CTkFont(family="Segoe UI", size=12, weight="bold"),
             command=lambda: (SoundFX.play("click"), self.withdraw())
         ).pack(side="right")
 
@@ -959,14 +990,14 @@ class IDMDownloadWindow(ctk.CTkToplevel):
 
         st = item.status
         if st in ("pending", "queued", "fetching_info"):
-            self.hdr_badge.configure(text="PREPARING", fg_color="#F59E0B")
+            self.hdr_badge.configure(text="PREPARING", fg_color="#D97706")
             self.win_progress_bar.configure(progress_color=THEME["primary"])
             self.stat_vars["status"].configure(text=item.stage_text or "Fetching info...", text_color="#D97706")
             self.win_notice_label.configure(text="")
             self.win_pause_btn.configure(
-                state="normal", text="⏸️ Pause", fg_color=THEME["warning"], hover_color=THEME["warning_hover"]
+                state="normal", text=t("item_pause", self.lang), fg_color=THEME["warning"], hover_color=THEME["warning_hover"]
             )
-            self.win_cancel_btn.configure(state="normal", text="✕ Cancel")
+            self.win_cancel_btn.configure(state="normal", text=t("idm_cancel", self.lang))
             self.win_open_file_btn.configure(state="disabled")
         elif st == "downloading":
             self.hdr_badge.configure(text="DOWNLOADING", fg_color="#2563EB")
@@ -974,56 +1005,56 @@ class IDMDownloadWindow(ctk.CTkToplevel):
             self.stat_vars["status"].configure(text=item.stage_text or "Downloading...", text_color="#2563EB")
             self.win_notice_label.configure(text="")
             self.win_pause_btn.configure(
-                state="normal", text="⏸️ Pause", fg_color=THEME["warning"], hover_color=THEME["warning_hover"]
+                state="normal", text=t("item_pause", self.lang), fg_color=THEME["warning"], hover_color=THEME["warning_hover"]
             )
-            self.win_cancel_btn.configure(state="normal", text="✕ Cancel")
+            self.win_cancel_btn.configure(state="normal", text=t("idm_cancel", self.lang))
             self.win_open_file_btn.configure(state="disabled")
         elif st in ("processing", "converting"):
-            self.hdr_badge.configure(text="PROCESSING", fg_color="#F59E0B")
+            self.hdr_badge.configure(text="PROCESSING", fg_color="#D97706")
             self.stat_vars["status"].configure(text=item.stage_text or "Merging (FFmpeg)...", text_color="#D97706")
             self.win_notice_label.configure(
-                text="⚙️ Sedang menggabungkan/memproses file akhir, mohon tunggu...",
+                text=t("idm_merging_notice", self.lang),
                 text_color="#D97706",
             )
             self.win_pause_btn.configure(state="disabled")
             self.win_cancel_btn.configure(state="disabled")
         elif st == "paused":
-            self.hdr_badge.configure(text="PAUSED", fg_color="#F59E0B")
+            self.hdr_badge.configure(text="PAUSED", fg_color="#D97706")
             self.win_progress_bar.configure(progress_color=THEME["warning"])
             self.stat_vars["status"].configure(text="Paused", text_color="#D97706")
             self.win_notice_label.configure(
-                text="⏸️ Unduhan dijeda. File sementara (.part) aman — klik Resume kapan saja.",
+                text=t("idm_paused_notice", self.lang),
                 text_color="#D97706",
             )
             self.win_pause_btn.configure(
-                state="normal", text="▶️ Resume", fg_color=THEME["success"], hover_color=THEME["success_hover"]
+                state="normal", text=t("item_resume", self.lang), fg_color=THEME["success"], hover_color=THEME["success_hover"]
             )
-            self.win_cancel_btn.configure(state="normal", text="Close")
+            self.win_cancel_btn.configure(state="normal", text=t("idm_close", self.lang))
         elif st == "error":
-            self.hdr_badge.configure(text="ERROR", fg_color="#EF4444")
+            self.hdr_badge.configure(text="ERROR", fg_color="#DC2626")
             self.win_progress_bar.configure(progress_color=THEME["danger"])
             self.stat_vars["status"].configure(text="Error (Resumable)", text_color="#EF4444")
             self.win_notice_label.configure(
-                text=f"❌ {item.error_message or 'Koneksi terputus.'}\nKlik 🔄 Resume untuk melanjutkan dari posisi terakhir.",
+                text=t("idm_error_notice", self.lang, msg=item.error_message or "Connection interrupted."),
                 text_color="#EF4444",
             )
             self.win_pause_btn.configure(
-                state="normal", text="🔄 Resume", fg_color=THEME["success"], hover_color=THEME["success_hover"]
+                state="normal", text=t("item_resume", self.lang), fg_color=THEME["success"], hover_color=THEME["success_hover"]
             )
-            self.win_cancel_btn.configure(state="normal", text="Close")
+            self.win_cancel_btn.configure(state="normal", text=t("idm_close", self.lang))
         elif st == "cancelled":
             self.hdr_badge.configure(text="CANCELLED", fg_color="#64748B")
             self.stat_vars["status"].configure(text="Cancelled", text_color="#EF4444")
             self.win_notice_label.configure(
-                text="🚫 Unduhan dibatalkan. Klik 🔄 Retry untuk mengulang/melanjutkan.",
+                text=t("idm_cancelled_notice", self.lang),
                 text_color="#EF4444",
             )
             self.win_pause_btn.configure(
-                state="normal", text="🔄 Retry", fg_color=THEME["primary"], hover_color=THEME["primary_hover"]
+                state="normal", text=t("item_retry", self.lang), fg_color=THEME["primary"], hover_color=THEME["primary_hover"]
             )
-            self.win_cancel_btn.configure(state="normal", text="Close")
+            self.win_cancel_btn.configure(state="normal", text=t("idm_close", self.lang))
         elif st == "complete":
-            self.hdr_badge.configure(text="✓ COMPLETE", fg_color="#10B981")
+            self.hdr_badge.configure(text="✓ COMPLETE", fg_color="#059669")
             self.win_progress_bar.configure(progress_color=THEME["success"])
             if self._progress_anim:
                 self._progress_anim.set_target(1.0)
@@ -1031,9 +1062,9 @@ class IDMDownloadWindow(ctk.CTkToplevel):
             self.stat_vars["status"].configure(text="Complete!", text_color="#059669")
             self.stat_vars["speed"].configure(text="--")
             self.stat_vars["eta"].configure(text="00:00")
-            self.win_notice_label.configure(text="✅ Unduhan selesai sempurna!", text_color="#059669")
-            self.win_pause_btn.configure(state="disabled", text="✅ Done", fg_color=THEME["neutral_btn"])
-            self.win_cancel_btn.configure(state="normal", text="Close")
+            self.win_notice_label.configure(text=t("idm_complete_notice", self.lang), text_color="#059669")
+            self.win_pause_btn.configure(state="disabled", text=t("item_done", self.lang), fg_color=THEME["neutral_btn"])
+            self.win_cancel_btn.configure(state="normal", text=t("idm_close", self.lang))
             if item.output_path and os.path.isfile(item.output_path):
                 self.win_open_file_btn.configure(state="normal")
             if not self._celebrated_complete:

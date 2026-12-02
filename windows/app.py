@@ -44,6 +44,8 @@ except ImportError:
 
 import server as backend_server
 from idm_window import IDMDownloadWindow
+from settings_window import SettingsWindow
+from i18n import APP_VERSION, DEFAULT_LANGUAGE, normalize_lang, t
 from ui_effects import (
     THEME,
     SoundFX,
@@ -52,7 +54,11 @@ from ui_effects import (
     animate_fade_in,
     bind_card_hover,
     flash_widget_border,
+    load_brand_logo,
+    load_mascot_image,
 )
+
+APP_FONT = "Segoe UI"
 from downloader_core import (
     QUALITY_OPTIONS,
     FORMAT_OPTIONS,
@@ -133,6 +139,7 @@ class DownloadItem(ctk.CTkFrame):
         on_remove=None,
         on_open_window=None,
         on_state_change=None,
+        get_lang=None,
         **kwargs,
     ):
         super().__init__(master, **kwargs)
@@ -140,9 +147,10 @@ class DownloadItem(ctk.CTkFrame):
             fg_color=THEME["surface"],
             border_width=1,
             border_color=THEME["border"],
-            corner_radius=12,
+            corner_radius=13,
         )
 
+        self._get_lang = get_lang or (lambda: DEFAULT_LANGUAGE)
         self.item_id = item_id or uuid.uuid4().hex[:10]
         self.url = url
         self.resolution = resolution
@@ -165,7 +173,7 @@ class DownloadItem(ctk.CTkFrame):
         self.downloaded_bytes = 0
         self.current_speed = ""
         self.current_eta = ""
-        self.stage_text = "Waiting..."
+        self.stage_text = t("item_waiting", self._lang())
         self.stream_info = stream_info
         self.error_message = ""
         self.output_path = output_path
@@ -184,17 +192,17 @@ class DownloadItem(ctk.CTkFrame):
 
         # Top Row: Title + Pill Badge
         top_row = ctk.CTkFrame(self, fg_color="transparent")
-        top_row.pack(fill="x", padx=14, pady=(10, 2))
+        top_row.pack(fill="x", padx=14, pady=(11, 2))
 
         self.title_label = ctk.CTkLabel(
-            top_row, text=title, font=ctk.CTkFont(size=13, weight="bold"),
+            top_row, text=title, font=ctk.CTkFont(family=APP_FONT, size=13, weight="bold"),
             text_color=THEME["text"], anchor="w", wraplength=520
         )
         self.title_label.pack(side="left", fill="x", expand=True)
 
         self.badge_label = ctk.CTkLabel(
-            top_row, text="QUEUED", font=ctk.CTkFont(size=10, weight="bold"),
-            fg_color="#E2E8F0", text_color="#475569", corner_radius=8, padx=8, pady=2
+            top_row, text="QUEUED", font=ctk.CTkFont(family=APP_FONT, size=10, weight="bold"),
+            fg_color="#E2E8F0", text_color="#475569", corner_radius=9, padx=9, pady=2
         )
         self.badge_label.pack(side="right", padx=(8, 0))
 
@@ -204,7 +212,7 @@ class DownloadItem(ctk.CTkFrame):
         else:
             meta_text = f"{format_category_badge(self.media_category, self.detected_ext)} ({out_format})  |  {url}"
         self.url_label = ctk.CTkLabel(
-            self, text=meta_text, font=ctk.CTkFont(size=10),
+            self, text=meta_text, font=ctk.CTkFont(family=APP_FONT, size=10),
             text_color=THEME["text_muted"], anchor="w", wraplength=600
         )
         self.url_label.pack(fill="x", padx=14, pady=(0, 6))
@@ -214,7 +222,7 @@ class DownloadItem(ctk.CTkFrame):
         prog_frame.pack(fill="x", padx=14, pady=(0, 6))
 
         self.progress_bar = ctk.CTkProgressBar(
-            prog_frame, height=12, corner_radius=6,
+            prog_frame, height=11, corner_radius=6,
             fg_color=THEME["progress_track"], progress_color=THEME["progress_fill"]
         )
         init_frac = max(0.0, min(1.0, self.last_percent / 100.0))
@@ -225,53 +233,58 @@ class DownloadItem(ctk.CTkFrame):
 
         self.percent_label = ctk.CTkLabel(
             prog_frame, text=f"{self.last_percent:.1f}%",
-            font=ctk.CTkFont(size=11, weight="bold"), text_color=THEME["primary"], width=52
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"), text_color=THEME["primary"], width=52
         )
         self.percent_label.pack(side="left")
 
         # Bottom controls row
         status_frame = ctk.CTkFrame(self, fg_color="transparent")
-        status_frame.pack(fill="x", padx=14, pady=(0, 10))
+        status_frame.pack(fill="x", padx=14, pady=(0, 11))
 
         self.status_label = ctk.CTkLabel(
-            status_frame, text="⏳ Waiting...",
-            font=ctk.CTkFont(size=11), text_color=THEME["text_muted"], anchor="w",
+            status_frame, text=t("item_waiting", self._lang()),
+            font=ctk.CTkFont(family=APP_FONT, size=11), text_color=THEME["text_muted"], anchor="w",
             wraplength=420, justify="left"
         )
         self.status_label.pack(side="left", fill="x", expand=True)
 
         self.speed_label = ctk.CTkLabel(
-            status_frame, text="", font=ctk.CTkFont(size=11, weight="bold"),
+            status_frame, text="", font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
             text_color=THEME["primary"], anchor="e"
         )
         self.speed_label.pack(side="right", padx=(4, 8))
 
         self.window_btn = ctk.CTkButton(
-            status_frame, text="🪟", width=34, height=28, corner_radius=8,
+            status_frame, text="🪟", width=34, height=29, corner_radius=9,
+            border_width=1, border_color=THEME["border"],
             fg_color=THEME["neutral_btn"], hover_color=THEME["neutral_btn_hover"],
             text_color=THEME["neutral_btn_text"],
+            font=ctk.CTkFont(family=APP_FONT, size=11),
             command=self._on_open_win_click
         )
         self.window_btn.pack(side="right", padx=(4, 0))
 
         self.action_btn = ctk.CTkButton(
-            status_frame, text="⏸️ Pause", width=92, height=28, corner_radius=8,
+            status_frame, text=t("item_pause", self._lang()), width=96, height=29, corner_radius=9,
             fg_color=THEME["warning"], hover_color=THEME["warning_hover"],
-            font=ctk.CTkFont(size=11, weight="bold"),
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
             command=self._on_action_click
         )
         self.action_btn.pack(side="right", padx=(4, 0))
 
         self.cancel_btn = ctk.CTkButton(
-            status_frame, text="✕", width=34, height=28, corner_radius=8,
+            status_frame, text="✕", width=34, height=29, corner_radius=9,
             fg_color=THEME["danger"], hover_color=THEME["danger_hover"],
-            font=ctk.CTkFont(size=11, weight="bold"),
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
             command=self._on_cancel_or_remove
         )
         self.cancel_btn.pack(side="right", padx=(4, 0))
 
         bind_card_hover(self, THEME["primary"], THEME["border"])
         self._apply_initial_visual_state()
+
+    def _lang(self) -> str:
+        return normalize_lang(self._get_lang())
 
     def _apply_initial_visual_state(self):
         if self.status == "paused":
@@ -333,8 +346,8 @@ class DownloadItem(ctk.CTkFrame):
             return
         SoundFX.play("click")
         self.pause_flag = True
-        self.action_btn.configure(state="disabled", text="⏳ Pausing...")
-        self.status_label.configure(text="⏸️ Pausing...", text_color="#D97706")
+        self.action_btn.configure(state="disabled", text=t("item_pausing", self._lang()))
+        self.status_label.configure(text=t("item_pausing", self._lang()), text_color="#D97706")
         self._sync_window()
 
     def cancel_download(self):
@@ -357,7 +370,7 @@ class DownloadItem(ctk.CTkFrame):
             text=f"🔄 Resuming from {self.last_percent:.1f}%...", text_color=THEME["primary"]
         )
         self.action_btn.configure(
-            state="normal", text="⏸️ Pause",
+            state="normal", text=t("item_pause", self._lang()),
             fg_color=THEME["warning"], hover_color=THEME["warning_hover"]
         )
         self.cancel_btn.configure(
@@ -417,7 +430,7 @@ class DownloadItem(ctk.CTkFrame):
         self.speed_label.configure(text=self.current_speed)
         self.status_label.configure(text="  •  ".join(status_parts), text_color=THEME["primary"])
         self.action_btn.configure(
-            state="normal", text="⏸️ Pause",
+            state="normal", text=t("item_pause", self._lang()),
             fg_color=THEME["warning"], hover_color=THEME["warning_hover"]
         )
         self.cancel_btn.configure(state="normal", text="✕")
@@ -438,11 +451,11 @@ class DownloadItem(ctk.CTkFrame):
         self._progress_anim.set_target(self.last_percent / 100.0, immediate=not play_sound)
         self.percent_label.configure(text=f"{self.last_percent:.1f}%", text_color="#D97706")
         self.status_label.configure(
-            text=f"⏸️ Dijeda di {self.last_percent:.1f}% — Klik ▶️ Resume untuk lanjut",
+            text=t("item_paused_hint", self._lang(), pct=self.last_percent),
             text_color="#D97706",
         )
         self.action_btn.configure(
-            state="normal", text="▶️ Resume",
+            state="normal", text=t("item_resume", self._lang()),
             fg_color=THEME["success"], hover_color=THEME["success_hover"]
         )
         self.cancel_btn.configure(
@@ -465,10 +478,10 @@ class DownloadItem(ctk.CTkFrame):
         self.speed_label.configure(text="")
         self.badge_label.configure(text="CANCELLED", fg_color="#FEE2E2", text_color="#B91C1C")
         self.status_label.configure(
-            text=f"🚫 Dibatalkan ({self.last_percent:.1f}%)", text_color="#DC2626"
+            text=t("item_cancelled_hint", self._lang(), pct=self.last_percent), text_color="#DC2626"
         )
         self.action_btn.configure(
-            state="normal", text="🔄 Retry",
+            state="normal", text=t("item_retry", self._lang()),
             fg_color=THEME["primary"], hover_color=THEME["primary_hover"]
         )
         self.cancel_btn.configure(
@@ -505,10 +518,10 @@ class DownloadItem(ctk.CTkFrame):
         self.percent_label.configure(text="100%", text_color="#059669")
         self.badge_label.configure(text="✓ DONE", fg_color="#D1FAE5", text_color="#047857")
         done_size = f" ({format_bytes(self.total_bytes)})" if self.total_bytes else ""
-        self.status_label.configure(text=f"✅ Unduhan selesai!{done_size}", text_color="#059669")
+        self.status_label.configure(text=t("item_done_hint", self._lang(), size=done_size), text_color="#059669")
         self.speed_label.configure(text="")
         self.action_btn.configure(
-            state="disabled", text="✅ Done",
+            state="disabled", text=t("item_done", self._lang()),
             fg_color=THEME["neutral_btn"], text_color=THEME["neutral_btn_text"]
         )
         self.cancel_btn.configure(
@@ -537,11 +550,11 @@ class DownloadItem(ctk.CTkFrame):
         self._progress_anim.set_target(self.last_percent / 100.0, immediate=not play_sound)
         self.percent_label.configure(text=f"{self.last_percent:.1f}%", text_color="#DC2626")
         self.status_label.configure(
-            text=f"❌ Error ({self.last_percent:.1f}%): {self.error_message}",
+            text=t("item_error_hint", self._lang(), pct=self.last_percent, msg=self.error_message),
             text_color="#DC2626",
         )
         self.action_btn.configure(
-            state="normal", text="🔄 Resume",
+            state="normal", text=t("item_resume", self._lang()),
             fg_color=THEME["success"], hover_color=THEME["success_hover"]
         )
         self.cancel_btn.configure(
@@ -574,6 +587,30 @@ class DownloadItem(ctk.CTkFrame):
         self._sync_window()
         self._sync_server(force=True)
 
+    def refresh_language(self):
+        """Re-apply localized status/button text after Settings language change."""
+        lang = self._lang()
+        if self.status == "paused":
+            self.status_label.configure(text=t("item_paused_hint", lang, pct=self.last_percent))
+            self.action_btn.configure(text=t("item_resume", lang))
+        elif self.status == "cancelled":
+            self.status_label.configure(text=t("item_cancelled_hint", lang, pct=self.last_percent))
+            self.action_btn.configure(text=t("item_retry", lang))
+        elif self.status == "complete":
+            done_size = f" ({format_bytes(self.total_bytes)})" if self.total_bytes else ""
+            self.status_label.configure(text=t("item_done_hint", lang, size=done_size))
+            self.action_btn.configure(text=t("item_done", lang))
+        elif self.status == "error":
+            self.status_label.configure(
+                text=t("item_error_hint", lang, pct=self.last_percent, msg=self.error_message)
+            )
+            self.action_btn.configure(text=t("item_resume", lang))
+        elif self.status in ("pending", "queued"):
+            self.status_label.configure(text=t("item_waiting", lang))
+            self.action_btn.configure(text=t("item_pause", lang))
+        else:
+            self.action_btn.configure(text=t("item_pause", lang))
+
     def to_dict(self) -> dict:
         persisted_status = self.status
         if persisted_status in ("pending", "queued", "fetching_info", "downloading", "processing", "converting"):
@@ -601,17 +638,192 @@ class DownloadItem(ctk.CTkFrame):
         }
 
 
+class HistoryItemCard(ctk.CTkFrame):
+    """Single completed download record card shown inside the History tab."""
+
+    def __init__(
+        self,
+        master,
+        entry: dict,
+        lang: str = DEFAULT_LANGUAGE,
+        on_open_file=None,
+        on_open_folder=None,
+        on_redownload=None,
+        on_copy_url=None,
+        on_delete=None,
+        **kwargs,
+    ):
+        super().__init__(master, **kwargs)
+        self.entry = entry
+        self.configure(
+            fg_color=THEME["surface"],
+            border_width=1,
+            border_color=THEME["border"],
+            corner_radius=13,
+        )
+
+        title = entry.get("title") or "Downloaded File"
+        url = entry.get("url") or ""
+        out_format = entry.get("format") or ""
+        quality = entry.get("quality") or ""
+        category = (entry.get("category") or "video").lower()
+        size_bytes = int(entry.get("size_bytes") or 0)
+        out_path = entry.get("output_path") or ""
+        raw_time = entry.get("time") or ""
+        try:
+            dt = datetime.fromisoformat(raw_time)
+            time_str = dt.strftime("%Y-%m-%d %H:%M")
+        except Exception:
+            time_str = raw_time[:16].replace("T", " ")
+
+        top_row = ctk.CTkFrame(self, fg_color="transparent")
+        top_row.pack(fill="x", padx=14, pady=(10, 2))
+
+        ctk.CTkLabel(
+            top_row,
+            text=title,
+            font=ctk.CTkFont(family=APP_FONT, size=13, weight="bold"),
+            text_color=THEME["text"],
+            anchor="w",
+            wraplength=540,
+        ).pack(side="left", fill="x", expand=True)
+
+        badge_text = out_format or category.upper()
+        ctk.CTkLabel(
+            top_row,
+            text=badge_text,
+            font=ctk.CTkFont(family=APP_FONT, size=10, weight="bold"),
+            fg_color="#DBEAFE",
+            text_color="#1D4ED8",
+            corner_radius=9,
+            padx=9,
+            pady=2,
+        ).pack(side="right", padx=(8, 0))
+
+        meta_parts = []
+        if quality:
+            meta_parts.append(str(quality))
+        if size_bytes > 0:
+            meta_parts.append(format_bytes(size_bytes))
+        if time_str:
+            meta_parts.append(time_str)
+        if url:
+            meta_parts.append(url if len(url) <= 72 else url[:69] + "...")
+
+        ctk.CTkLabel(
+            self,
+            text="  •  ".join(meta_parts),
+            font=ctk.CTkFont(family=APP_FONT, size=10),
+            text_color=THEME["text_muted"],
+            anchor="w",
+            wraplength=760,
+        ).pack(fill="x", padx=14, pady=(0, 7))
+
+        btn_row = ctk.CTkFrame(self, fg_color="transparent")
+        btn_row.pack(fill="x", padx=14, pady=(0, 10))
+
+        file_exists = bool(out_path and os.path.isfile(out_path))
+        path_hint = out_path if file_exists else (os.path.dirname(out_path) if out_path else "")
+        if path_hint:
+            ctk.CTkLabel(
+                btn_row,
+                text=path_hint if len(path_hint) <= 58 else "..." + path_hint[-55:],
+                font=ctk.CTkFont(family=APP_FONT, size=10),
+                text_color=THEME["success"] if file_exists else THEME["text_muted"],
+                anchor="w",
+            ).pack(side="left", fill="x", expand=True)
+
+        ctk.CTkButton(
+            btn_row,
+            text="✕",
+            width=32,
+            height=28,
+            corner_radius=9,
+            fg_color=THEME["danger"],
+            hover_color=THEME["danger_hover"],
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            command=lambda e=entry: on_delete and on_delete(e),
+        ).pack(side="right", padx=(4, 0))
+
+        ctk.CTkButton(
+            btn_row,
+            text=t("history_copy_url", lang),
+            width=90,
+            height=28,
+            corner_radius=9,
+            border_width=1,
+            border_color=THEME["border"],
+            fg_color=THEME["neutral_btn"],
+            hover_color=THEME["neutral_btn_hover"],
+            text_color=THEME["neutral_btn_text"],
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            command=lambda e=entry: on_copy_url and on_copy_url(e),
+        ).pack(side="right", padx=(4, 0))
+
+        ctk.CTkButton(
+            btn_row,
+            text=t("history_redownload", lang),
+            width=78,
+            height=28,
+            corner_radius=9,
+            fg_color=THEME["primary"],
+            hover_color=THEME["primary_hover"],
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            command=lambda e=entry: on_redownload and on_redownload(e),
+        ).pack(side="right", padx=(4, 0))
+
+        ctk.CTkButton(
+            btn_row,
+            text=t("history_open_folder", lang),
+            width=82,
+            height=28,
+            corner_radius=9,
+            border_width=1,
+            border_color=THEME["border"],
+            fg_color=THEME["neutral_btn"],
+            hover_color=THEME["neutral_btn_hover"],
+            text_color=THEME["neutral_btn_text"],
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            command=lambda e=entry: on_open_folder and on_open_folder(e),
+        ).pack(side="right", padx=(4, 0))
+
+        open_btn = ctk.CTkButton(
+            btn_row,
+            text=t("history_open_file", lang),
+            width=78,
+            height=28,
+            corner_radius=9,
+            fg_color=THEME["success"] if file_exists else THEME["neutral_btn"],
+            hover_color=THEME["success_hover"] if file_exists else THEME["neutral_btn_hover"],
+            text_color="white" if file_exists else THEME["text_muted"],
+            state="normal" if file_exists else "disabled",
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            command=lambda e=entry: on_open_file and on_open_file(e),
+        )
+        open_btn.pack(side="right", padx=(4, 0))
+
+        bind_card_hover(self, THEME["primary"], THEME["border"])
+
+
 class App(ctk.CTk):
     """Main application window."""
 
     def __init__(self):
         super().__init__()
 
-        self.title("Ilham Download Manager")
-        self.geometry("880x790")
-        self.minsize(720, 600)
+        self.language = DEFAULT_LANGUAGE
+        self.theme_mode = "Light"
+        self.minimize_to_tray = bool(IS_FROZEN)
+        self.sound_enabled = True
+        self.save_history = True
+        self.auto_open_idm = True
+        self._active_tab = "queue"
+        self._history_dirty = False
 
-        # Default to clean, bright Light theme (user can toggle Dark anytime)
+        self.title(t("app_title", self.language))
+        self.geometry("910x820")
+        self.minsize(760, 630)
+
         ctk.set_appearance_mode("light")
         ctk.set_default_color_theme("blue")
         self.configure(fg_color=THEME["bg"])
@@ -619,8 +831,9 @@ class App(ctk.CTk):
         self.app_dir = get_data_dir()
         self.download_items: list[DownloadItem] = []
         self.server_items: dict[int, DownloadItem] = {}
+        self._open_prompts: dict[int, IDMDownloadWindow] = {}
         self.download_folder = os.path.join(os.path.expanduser("~"), "Downloads")
-        self.history = []
+        self.history: list[dict] = []
         self._tray_icon = None
         self._tray_notified = False
 
@@ -631,12 +844,14 @@ class App(ctk.CTk):
         except Exception:
             pass
 
-        self._pill_base_text = "Port 5000 Active"
+        self._pill_base_text = t("port_active", self.language)
         self._pill_pulse = False
 
         self._build_ui()
         self._load_settings()
+        self._load_history()
         self._load_queue()
+        self._apply_language()
         self._refresh_queue_summary()
         self._start_integrated_server()
         self._refresh_cookie_status()
@@ -652,63 +867,112 @@ class App(ctk.CTk):
             control_handler=self._on_extension_control,
         )
         if _is_port_in_use():
-            self.statusbar.configure(
-                text="⚠️ Port 5000 sudah dipakai proses lain — tutup server terpisah agar Extension membuka jendela IDM."
-            )
+            self.statusbar.configure(text=t("status_port_conflict", self.language))
             return
         try:
-            t = threading.Thread(
+            thr = threading.Thread(
                 target=lambda: backend_server.app.run(
                     host="127.0.0.1", port=5000, debug=False, use_reloader=False
                 ),
                 daemon=True,
             )
-            t.start()
+            thr.start()
         except Exception:
             pass
 
     def _build_ui(self):
-        """Construct clean, airy, bright-modern UI layout."""
+        """Construct luxury Obsidian & Pearl modern UI layout."""
 
-        # ─── Top Header Banner ───
-        header = ctk.CTkFrame(self, fg_color=THEME["header"], height=62, corner_radius=0)
+        # ─── Top Luxury Header Banner ───
+        header = ctk.CTkFrame(self, fg_color=THEME["header"], height=66, corner_radius=0)
         header.pack(fill="x")
         header.pack_propagate(False)
 
         title_wrap = ctk.CTkFrame(header, fg_color="transparent")
         title_wrap.pack(side="left", padx=18)
 
-        ctk.CTkLabel(
-            title_wrap, text="⬇️  Ilham Download Manager",
-            font=ctk.CTkFont(size=20, weight="bold"), text_color="white"
-        ).pack(side="left")
+        self._header_logo = load_mascot_image(ctk, (36, 36), badge=True) or load_brand_logo(ctk, (34, 34))
+        logo_ok = False
+        if self._header_logo is not None:
+            try:
+                ctk.CTkLabel(title_wrap, image=self._header_logo, text="").pack(side="left", padx=(0, 10))
+                logo_ok = True
+            except Exception:
+                self._header_logo = None
+        if not logo_ok:
+            ctk.CTkLabel(
+                title_wrap, text="⬇️",
+                font=ctk.CTkFont(family=APP_FONT, size=20, weight="bold"), text_color="white"
+            ).pack(side="left", padx=(0, 8))
 
-        ctk.CTkLabel(
-            title_wrap, text="Version 1.0.1",
-            font=ctk.CTkFont(size=10, weight="bold"),
-            fg_color="#3B82F6", text_color="white",
-            corner_radius=10, padx=8, pady=2
-        ).pack(side="left", padx=(10, 0))
+        self.hdr_title_label = ctk.CTkLabel(
+            title_wrap,
+            text=t("app_title", self.language),
+            font=ctk.CTkFont(family=APP_FONT, size=19, weight="bold"),
+            text_color="white",
+        )
+        self.hdr_title_label.pack(side="left")
 
-        # Header right controls: Theme toggle, Server pill
+        self.hdr_version_badge = ctk.CTkLabel(
+            title_wrap,
+            text=t("version_badge", self.language),
+            font=ctk.CTkFont(family=APP_FONT, size=10, weight="bold"),
+            fg_color="#172554",
+            text_color="#FDE68A",
+            corner_radius=10,
+            padx=10,
+            pady=3,
+        )
+        self.hdr_version_badge.pack(side="left", padx=(10, 0))
+
+        # Header right controls: Settings, Theme toggle, Server pill
         right_hdr = ctk.CTkFrame(header, fg_color="transparent")
         right_hdr.pack(side="right", padx=16)
 
+        self.settings_btn = ctk.CTkButton(
+            right_hdr,
+            text=t("settings_btn", self.language),
+            width=102,
+            height=33,
+            corner_radius=16,
+            border_width=1,
+            border_color="#334155",
+            fg_color="#1E293B",
+            hover_color="#334155",
+            text_color="white",
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            command=self._open_settings,
+        )
+        self.settings_btn.pack(side="right", padx=(6, 0))
+
         self.theme_btn = ctk.CTkButton(
-            right_hdr, text="🌙 Dark", width=76, height=32, corner_radius=16,
-            fg_color="#1E40AF", hover_color="#1E3A8A", text_color="white",
-            font=ctk.CTkFont(size=11, weight="bold"),
+            right_hdr,
+            text=t("theme_dark", self.language),
+            width=82,
+            height=33,
+            corner_radius=16,
+            fg_color="#1E40AF",
+            hover_color="#1E3A8A",
+            text_color="white",
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
             command=self._toggle_theme,
         )
         self.theme_btn.pack(side="right", padx=(6, 0))
 
         self.header_cookie_pill = ctk.CTkLabel(
-            right_hdr, text="● Port 5000 Active",
-            font=ctk.CTkFont(size=10, weight="bold"),
-            fg_color="#0F766E", text_color="white",
-            corner_radius=12, padx=10, pady=3
+            right_hdr,
+            text=f"● {t('port_active', self.language)}",
+            font=ctk.CTkFont(family=APP_FONT, size=10, weight="bold"),
+            fg_color="#0F766E",
+            text_color="white",
+            corner_radius=12,
+            padx=10,
+            pady=3,
         )
         self.header_cookie_pill.pack(side="right", padx=(0, 4))
+
+        # Subtle champagne-gold trim accent below header
+        ctk.CTkFrame(self, fg_color=THEME["gold"], height=2, corner_radius=0).pack(fill="x")
 
         # ─── URL & Options Card ───
         input_card = ctk.CTkFrame(
@@ -718,24 +982,31 @@ class App(ctk.CTk):
             border_color=THEME["border"],
             corner_radius=14,
         )
-        input_card.pack(fill="x", padx=18, pady=(14, 8))
+        input_card.pack(fill="x", padx=18, pady=(14, 10))
 
         card_inner = ctk.CTkFrame(input_card, fg_color="transparent")
         card_inner.pack(fill="x", padx=16, pady=14)
 
-        ctk.CTkLabel(
-            card_inner, text="Tautan Unduhan (Video, Gambar, Audio, PDF, ZIP, atau File Lain)",
-            font=ctk.CTkFont(size=12, weight="bold"), text_color=THEME["text"]
-        ).pack(anchor="w", pady=(0, 6))
+        self.url_card_title = ctk.CTkLabel(
+            card_inner,
+            text=t("url_section_title", self.language),
+            font=ctk.CTkFont(family=APP_FONT, size=12, weight="bold"),
+            text_color=THEME["text"],
+        )
+        self.url_card_title.pack(anchor="w", pady=(0, 6))
 
         url_row = ctk.CTkFrame(card_inner, fg_color="transparent")
         url_row.pack(fill="x", pady=(0, 12))
 
         self.url_entry = ctk.CTkEntry(
-            url_row, placeholder_text="Tempel tautan video, gambar, audio, dokumen, arsip, atau file apa pun...",
-            font=ctk.CTkFont(size=13), height=40, corner_radius=10,
-            fg_color=THEME["input_bg"], border_color=THEME["border"],
-            text_color=THEME["text"]
+            url_row,
+            placeholder_text=t("url_placeholder", self.language),
+            font=ctk.CTkFont(family=APP_FONT, size=13),
+            height=42,
+            corner_radius=11,
+            fg_color=THEME["input_bg"],
+            border_color=THEME["border"],
+            text_color=THEME["text"],
         )
         self.url_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
         self.url_entry.bind("<Return>", lambda _e: self._start_download())
@@ -748,18 +1019,34 @@ class App(ctk.CTk):
         self._mode_after_id = None
 
         self.paste_btn = ctk.CTkButton(
-            url_row, text="📋 Paste", width=86, height=40, corner_radius=10,
-            fg_color=THEME["neutral_btn"], hover_color=THEME["neutral_btn_hover"],
-            text_color=THEME["neutral_btn_text"], font=ctk.CTkFont(size=12, weight="bold"),
-            command=self._paste_url
+            url_row,
+            text=t("paste_btn", self.language),
+            width=90,
+            height=42,
+            corner_radius=11,
+            border_width=1,
+            border_color=THEME["border"],
+            fg_color=THEME["neutral_btn"],
+            hover_color=THEME["neutral_btn_hover"],
+            text_color=THEME["neutral_btn_text"],
+            font=ctk.CTkFont(family=APP_FONT, size=12, weight="bold"),
+            command=self._paste_url,
         )
         self.paste_btn.pack(side="left", padx=(0, 6))
 
         self.clear_url_btn = ctk.CTkButton(
-            url_row, text="✕", width=40, height=40, corner_radius=10,
-            fg_color=THEME["neutral_btn"], hover_color=THEME["neutral_btn_hover"],
-            text_color=THEME["neutral_btn_text"], font=ctk.CTkFont(size=12, weight="bold"),
-            command=self._clear_url
+            url_row,
+            text="✕",
+            width=42,
+            height=42,
+            corner_radius=11,
+            border_width=1,
+            border_color=THEME["border"],
+            fg_color=THEME["neutral_btn"],
+            hover_color=THEME["neutral_btn_hover"],
+            text_color=THEME["neutral_btn_text"],
+            font=ctk.CTkFont(family=APP_FONT, size=12, weight="bold"),
+            command=self._clear_url,
         )
         self.clear_url_btn.pack(side="left")
 
@@ -771,15 +1058,23 @@ class App(ctk.CTk):
         # Col 0: Quality (auto-hidden when downloading non-video media/files)
         self.c0 = ctk.CTkFrame(grid_opts, fg_color="transparent")
         self.c0.grid(row=0, column=0, sticky="ew", padx=(0, 8))
-        ctk.CTkLabel(
-            self.c0, text="Kualitas", font=ctk.CTkFont(size=11, weight="bold"),
-            text_color=THEME["text_muted"]
-        ).pack(anchor="w")
+        self.quality_col_label = ctk.CTkLabel(
+            self.c0,
+            text=t("quality_label", self.language),
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            text_color=THEME["text_muted"],
+        )
+        self.quality_col_label.pack(anchor="w")
         self.resolution_var = ctk.StringVar(value="Best (1080p)")
         self.resolution_menu = ctk.CTkOptionMenu(
-            self.c0, variable=self.resolution_var, values=QUALITY_OPTIONS,
-            height=34, corner_radius=8,
-            fg_color=THEME["primary"], button_color=THEME["primary_hover"],
+            self.c0,
+            variable=self.resolution_var,
+            values=QUALITY_OPTIONS,
+            height=35,
+            corner_radius=9,
+            font=ctk.CTkFont(family=APP_FONT, size=12, weight="bold"),
+            fg_color=THEME["primary"],
+            button_color=THEME["primary_hover"],
             button_hover_color=THEME["primary_hover"],
             command=self._on_option_changed,
         )
@@ -791,21 +1086,30 @@ class App(ctk.CTk):
         fmt_lbl_row = ctk.CTkFrame(self.c1, fg_color="transparent")
         fmt_lbl_row.pack(fill="x")
         self.main_format_title = ctk.CTkLabel(
-            fmt_lbl_row, text="Format", font=ctk.CTkFont(size=11, weight="bold"),
-            text_color=THEME["text_muted"]
+            fmt_lbl_row,
+            text=t("format_label", self.language),
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            text_color=THEME["text_muted"],
         )
         self.main_format_title.pack(side="left")
         self.format_hint_label = ctk.CTkLabel(
-            fmt_lbl_row, text="✓ Anti-AV1", font=ctk.CTkFont(size=10, weight="bold"),
-            text_color="#059669"
+            fmt_lbl_row,
+            text=t("hint_anti_av1", self.language),
+            font=ctk.CTkFont(family=APP_FONT, size=10, weight="bold"),
+            text_color="#059669",
         )
         self.format_hint_label.pack(side="right")
 
         self.format_var = ctk.StringVar(value="MP4 (H.264)")
         self.format_menu = ctk.CTkOptionMenu(
-            self.c1, variable=self.format_var, values=FORMAT_OPTIONS,
-            height=34, corner_radius=8,
-            fg_color=THEME["primary"], button_color=THEME["primary_hover"],
+            self.c1,
+            variable=self.format_var,
+            values=FORMAT_OPTIONS,
+            height=35,
+            corner_radius=9,
+            font=ctk.CTkFont(family=APP_FONT, size=12, weight="bold"),
+            fg_color=THEME["primary"],
+            button_color=THEME["primary_hover"],
             button_hover_color=THEME["primary_hover"],
             command=self._on_option_changed,
         )
@@ -814,18 +1118,26 @@ class App(ctk.CTk):
         # Col 2: Cookies
         c2 = ctk.CTkFrame(grid_opts, fg_color="transparent")
         c2.grid(row=0, column=2, sticky="ew", padx=(8, 0))
-        ctk.CTkLabel(
-            c2, text="Cookies (Membership)", font=ctk.CTkFont(size=11, weight="bold"),
-            text_color=THEME["text_muted"]
-        ).pack(anchor="w")
+        self.browser_col_label = ctk.CTkLabel(
+            c2,
+            text=t("cookies_label", self.language),
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            text_color=THEME["text_muted"],
+        )
+        self.browser_col_label.pack(anchor="w")
 
         detected = detect_browsers()
         browser_list = ["Auto (recommended)"] + detected + ["cookies.txt", "None"]
         self.browser_var = ctk.StringVar(value="Auto (recommended)")
         self.browser_menu = ctk.CTkOptionMenu(
-            c2, variable=self.browser_var, values=browser_list,
-            height=34, corner_radius=8,
-            fg_color=THEME["primary"], button_color=THEME["primary_hover"],
+            c2,
+            variable=self.browser_var,
+            values=browser_list,
+            height=35,
+            corner_radius=9,
+            font=ctk.CTkFont(family=APP_FONT, size=12, weight="bold"),
+            fg_color=THEME["primary"],
+            button_color=THEME["primary_hover"],
             button_hover_color=THEME["primary_hover"],
             command=self._on_option_changed,
         )
@@ -836,26 +1148,46 @@ class App(ctk.CTk):
         btn_row.pack(fill="x", pady=(0, 8))
 
         self.download_btn = ctk.CTkButton(
-            btn_row, text="⬇️  Download Sekarang", font=ctk.CTkFont(size=14, weight="bold"),
-            height=42, corner_radius=10,
-            fg_color=THEME["success"], hover_color=THEME["success_hover"],
+            btn_row,
+            text=t("download_now", self.language),
+            font=ctk.CTkFont(family=APP_FONT, size=14, weight="bold"),
+            height=43,
+            corner_radius=11,
+            fg_color=THEME["success"],
+            hover_color=THEME["success_hover"],
             command=self._start_download,
         )
         self.download_btn.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
         self.folder_btn = ctk.CTkButton(
-            btn_row, text="📁 Pilih Folder", width=115, height=42, corner_radius=10,
-            fg_color=THEME["neutral_btn"], hover_color=THEME["neutral_btn_hover"],
-            text_color=THEME["neutral_btn_text"], font=ctk.CTkFont(size=12, weight="bold"),
-            command=self._choose_folder
+            btn_row,
+            text=t("choose_folder", self.language),
+            width=128,
+            height=43,
+            corner_radius=11,
+            border_width=1,
+            border_color=THEME["border"],
+            fg_color=THEME["neutral_btn"],
+            hover_color=THEME["neutral_btn_hover"],
+            text_color=THEME["neutral_btn_text"],
+            font=ctk.CTkFont(family=APP_FONT, size=12, weight="bold"),
+            command=self._choose_folder,
         )
         self.folder_btn.pack(side="left", padx=(0, 8))
 
         self.open_folder_btn = ctk.CTkButton(
-            btn_row, text="📂 Buka Folder", width=115, height=42, corner_radius=10,
-            fg_color=THEME["neutral_btn"], hover_color=THEME["neutral_btn_hover"],
-            text_color=THEME["neutral_btn_text"], font=ctk.CTkFont(size=12, weight="bold"),
-            command=self._open_folder
+            btn_row,
+            text=t("open_folder", self.language),
+            width=124,
+            height=43,
+            corner_radius=11,
+            border_width=1,
+            border_color=THEME["border"],
+            fg_color=THEME["neutral_btn"],
+            hover_color=THEME["neutral_btn_hover"],
+            text_color=THEME["neutral_btn_text"],
+            font=ctk.CTkFont(family=APP_FONT, size=12, weight="bold"),
+            command=self._open_folder,
         )
         self.open_folder_btn.pack(side="left")
 
@@ -864,78 +1196,306 @@ class App(ctk.CTk):
         info_footer.pack(fill="x")
 
         self.folder_label = ctk.CTkLabel(
-            info_footer, text=f"📁 Default folder: {self.download_folder}",
-            font=ctk.CTkFont(size=11), text_color=THEME["text_muted"], anchor="w"
+            info_footer,
+            text=t("default_folder_lbl", self.language, folder=self.download_folder),
+            font=ctk.CTkFont(family=APP_FONT, size=11),
+            text_color=THEME["text_muted"],
+            anchor="w",
         )
         self.folder_label.pack(side="left")
 
         self.cookies_status_label = ctk.CTkLabel(
-            info_footer, text="", font=ctk.CTkFont(size=11, weight="bold"),
-            text_color=THEME["text_muted"], anchor="e"
+            info_footer,
+            text="",
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            text_color=THEME["text_muted"],
+            anchor="e",
         )
         self.cookies_status_label.pack(side="right")
 
-        # ─── Download Queue Header + Batch Controls ───
-        queue_header = ctk.CTkFrame(self, fg_color="transparent")
-        queue_header.pack(fill="x", padx=20, pady=(4, 4))
+        # ─── Segmented Navigation Bar: Active Queue | History ───
+        nav_row = ctk.CTkFrame(self, fg_color="transparent")
+        nav_row.pack(fill="x", padx=18, pady=(0, 6))
+
+        tab_track = ctk.CTkFrame(
+            nav_row,
+            fg_color=THEME["tab_bg"],
+            border_width=1,
+            border_color=THEME["border"],
+            corner_radius=12,
+        )
+        tab_track.pack(side="left")
+
+        self.tab_queue_btn = ctk.CTkButton(
+            tab_track,
+            text=t("tab_queue", self.language, count=0),
+            width=165,
+            height=33,
+            corner_radius=10,
+            fg_color=THEME["tab_active"],
+            hover_color=THEME["tab_active"],
+            text_color=THEME["primary"],
+            font=ctk.CTkFont(family=APP_FONT, size=12, weight="bold"),
+            command=lambda: self._switch_tab("queue"),
+        )
+        self.tab_queue_btn.pack(side="left", padx=(4, 2), pady=4)
+
+        self.tab_history_btn = ctk.CTkButton(
+            tab_track,
+            text=t("tab_history", self.language, count=0),
+            width=155,
+            height=33,
+            corner_radius=10,
+            fg_color="transparent",
+            hover_color=THEME["tab_active"],
+            text_color=THEME["text_muted"],
+            font=ctk.CTkFont(family=APP_FONT, size=12, weight="bold"),
+            command=lambda: self._switch_tab("history"),
+        )
+        self.tab_history_btn.pack(side="left", padx=(2, 4), pady=4)
+
+        # ─── View Container (Queue View / History View) ───
+        self.content_host = ctk.CTkFrame(self, fg_color="transparent")
+        self.content_host.pack(fill="both", expand=True, padx=18, pady=(0, 6))
+
+        # --- Queue View ---
+        self.queue_view = ctk.CTkFrame(self.content_host, fg_color="transparent")
+        self.queue_view.pack(fill="both", expand=True)
+
+        queue_header = ctk.CTkFrame(self.queue_view, fg_color="transparent")
+        queue_header.pack(fill="x", padx=2, pady=(2, 6))
 
         self.queue_title_label = ctk.CTkLabel(
-            queue_header, text="Antrean Unduhan (0)",
-            font=ctk.CTkFont(size=14, weight="bold"), text_color=THEME["text"], anchor="w"
+            queue_header,
+            text=t("queue_summary", self.language, total=0, active=0, done=0),
+            font=ctk.CTkFont(family=APP_FONT, size=13, weight="bold"),
+            text_color=THEME["text"],
+            anchor="w",
         )
         self.queue_title_label.pack(side="left")
 
-        ctk.CTkButton(
-            queue_header, text="🧹 Bersihkan", width=98, height=28, corner_radius=8,
-            fg_color=THEME["neutral_btn"], hover_color=THEME["neutral_btn_hover"],
-            text_color=THEME["neutral_btn_text"], font=ctk.CTkFont(size=11, weight="bold"),
-            command=self._clear_done_items
-        ).pack(side="right", padx=(6, 0))
+        self.clear_done_btn = ctk.CTkButton(
+            queue_header,
+            text=t("clear_done", self.language),
+            width=108,
+            height=30,
+            corner_radius=9,
+            border_width=1,
+            border_color=THEME["border"],
+            fg_color=THEME["neutral_btn"],
+            hover_color=THEME["neutral_btn_hover"],
+            text_color=THEME["neutral_btn_text"],
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            command=self._clear_done_items,
+        )
+        self.clear_done_btn.pack(side="right", padx=(6, 0))
 
-        ctk.CTkButton(
-            queue_header, text="▶️ Resume All", width=102, height=28, corner_radius=8,
-            fg_color=THEME["success"], hover_color=THEME["success_hover"],
-            font=ctk.CTkFont(size=11, weight="bold"),
-            command=self._resume_all_items
-        ).pack(side="right", padx=(6, 0))
+        self.resume_all_btn = ctk.CTkButton(
+            queue_header,
+            text=t("resume_all", self.language),
+            width=108,
+            height=30,
+            corner_radius=9,
+            fg_color=THEME["success"],
+            hover_color=THEME["success_hover"],
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            command=self._resume_all_items,
+        )
+        self.resume_all_btn.pack(side="right", padx=(6, 0))
 
-        ctk.CTkButton(
-            queue_header, text="⏸️ Pause All", width=96, height=28, corner_radius=8,
-            fg_color=THEME["warning"], hover_color=THEME["warning_hover"],
-            font=ctk.CTkFont(size=11, weight="bold"),
-            command=self._pause_all_items
-        ).pack(side="right")
+        self.pause_all_btn = ctk.CTkButton(
+            queue_header,
+            text=t("pause_all", self.language),
+            width=102,
+            height=30,
+            corner_radius=9,
+            fg_color=THEME["warning"],
+            hover_color=THEME["warning_hover"],
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            command=self._pause_all_items,
+        )
+        self.pause_all_btn.pack(side="right")
 
-        self.queue_frame = ctk.CTkScrollableFrame(
-            self,
+        self.queue_box = ctk.CTkFrame(
+            self.queue_view,
             fg_color=THEME["surface_alt"],
             border_width=1,
             border_color=THEME["border"],
             corner_radius=14,
         )
-        self.queue_frame.pack(fill="both", expand=True, padx=18, pady=(0, 8))
+        self.queue_box.pack(fill="both", expand=True)
 
-        # Dynamic Empty State Placeholder
-        self.empty_state_frame = ctk.CTkFrame(self.queue_frame, fg_color="transparent")
-        ctk.CTkLabel(
-            self.empty_state_frame, text="⬇️",
-            font=ctk.CTkFont(size=34)
-        ).pack(pady=(34, 6))
-        ctk.CTkLabel(
-            self.empty_state_frame, text="Belum ada antrean unduhan",
-            font=ctk.CTkFont(size=14, weight="bold"), text_color=THEME["text"]
-        ).pack()
-        ctk.CTkLabel(
+        self.queue_frame = ctk.CTkScrollableFrame(
+            self.queue_box,
+            fg_color="transparent",
+            border_width=0,
+            corner_radius=12,
+        )
+        self.queue_frame.pack(fill="both", expand=True, padx=4, pady=4)
+
+        self.empty_state_frame = ctk.CTkFrame(self.queue_box, fg_color="transparent")
+        self._queue_mascot_img = load_mascot_image(ctk, (118, 118), badge=False)
+        q_mascot_ok = False
+        if self._queue_mascot_img is not None:
+            try:
+                ctk.CTkLabel(
+                    self.empty_state_frame,
+                    image=self._queue_mascot_img,
+                    text="",
+                    anchor="center",
+                ).pack(pady=(0, 8), anchor="center")
+                q_mascot_ok = True
+            except Exception:
+                self._queue_mascot_img = None
+        if not q_mascot_ok:
+            ctk.CTkLabel(
+                self.empty_state_frame, text="⬇️",
+                font=ctk.CTkFont(family=APP_FONT, size=34), anchor="center"
+            ).pack(pady=(0, 8), anchor="center")
+        self.queue_empty_title_lbl = ctk.CTkLabel(
             self.empty_state_frame,
-            text="Tempel tautan di atas atau klik tombol 'Download with Ilham Download Manager' di browser Anda.",
-            font=ctk.CTkFont(size=11), text_color=THEME["text_muted"]
-        ).pack(pady=(4, 34))
+            text=t("queue_empty_title", self.language),
+            font=ctk.CTkFont(family=APP_FONT, size=14, weight="bold"),
+            text_color=THEME["text"],
+            anchor="center",
+            justify="center",
+        )
+        self.queue_empty_title_lbl.pack(anchor="center")
+        self.queue_empty_sub_lbl = ctk.CTkLabel(
+            self.empty_state_frame,
+            text=t("queue_empty_sub", self.language),
+            font=ctk.CTkFont(family=APP_FONT, size=11),
+            text_color=THEME["text_muted"],
+            anchor="center",
+            justify="center",
+            wraplength=460,
+        )
+        self.queue_empty_sub_lbl.pack(pady=(4, 0), anchor="center")
+
+        # --- History View (hidden until tab switched) ---
+        self.history_view = ctk.CTkFrame(self.content_host, fg_color="transparent")
+
+        hist_header = ctk.CTkFrame(self.history_view, fg_color="transparent")
+        hist_header.pack(fill="x", padx=2, pady=(2, 6))
+
+        self.history_title_label = ctk.CTkLabel(
+            hist_header,
+            text=t("history_title", self.language, count=0),
+            font=ctk.CTkFont(family=APP_FONT, size=13, weight="bold"),
+            text_color=THEME["text"],
+            anchor="w",
+        )
+        self.history_title_label.pack(side="left", padx=(0, 10))
+
+        self.history_clear_btn = ctk.CTkButton(
+            hist_header,
+            text=t("history_clear", self.language),
+            width=116,
+            height=32,
+            corner_radius=9,
+            fg_color=THEME["danger"],
+            hover_color=THEME["danger_hover"],
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            command=self._clear_history,
+        )
+        self.history_clear_btn.pack(side="right", padx=(6, 0))
+
+        self.history_filter_var = ctk.StringVar(value=t("history_filter_all", self.language))
+        self.history_filter_menu = ctk.CTkOptionMenu(
+            hist_header,
+            variable=self.history_filter_var,
+            values=[t("history_filter_all", self.language), "Video", "Image", "Audio", "File"],
+            width=112,
+            height=32,
+            corner_radius=9,
+            font=ctk.CTkFont(family=APP_FONT, size=11, weight="bold"),
+            fg_color=THEME["primary"],
+            button_color=THEME["primary_hover"],
+            button_hover_color=THEME["primary_hover"],
+            command=lambda _v: self._render_history(),
+        )
+        self.history_filter_menu.pack(side="right", padx=(6, 0))
+
+        self.history_search_var = ctk.StringVar(value="")
+        self.history_search_entry = ctk.CTkEntry(
+            hist_header,
+            textvariable=self.history_search_var,
+            placeholder_text=t("history_search_ph", self.language),
+            width=230,
+            height=32,
+            corner_radius=9,
+            font=ctk.CTkFont(family=APP_FONT, size=11),
+            fg_color=THEME["input_bg"],
+            border_color=THEME["border"],
+            text_color=THEME["text"],
+        )
+        self.history_search_entry.pack(side="right")
+        self.history_search_entry.bind("<KeyRelease>", lambda _e: self._render_history())
+
+        self.history_box = ctk.CTkFrame(
+            self.history_view,
+            fg_color=THEME["surface_alt"],
+            border_width=1,
+            border_color=THEME["border"],
+            corner_radius=14,
+        )
+        self.history_box.pack(fill="both", expand=True)
+
+        self.history_frame = ctk.CTkScrollableFrame(
+            self.history_box,
+            fg_color="transparent",
+            border_width=0,
+            corner_radius=12,
+        )
+        self.history_frame.pack(fill="both", expand=True, padx=4, pady=4)
+
+        self.history_empty_frame = ctk.CTkFrame(self.history_box, fg_color="transparent")
+        self._history_mascot_img = load_mascot_image(ctk, (118, 118), badge=False)
+        h_mascot_ok = False
+        if self._history_mascot_img is not None:
+            try:
+                ctk.CTkLabel(
+                    self.history_empty_frame,
+                    image=self._history_mascot_img,
+                    text="",
+                    anchor="center",
+                ).pack(pady=(0, 8), anchor="center")
+                h_mascot_ok = True
+            except Exception:
+                self._history_mascot_img = None
+        if not h_mascot_ok:
+            ctk.CTkLabel(
+                self.history_empty_frame, text="🕘",
+                font=ctk.CTkFont(family=APP_FONT, size=34), anchor="center"
+            ).pack(pady=(0, 8), anchor="center")
+        self.history_empty_title_lbl = ctk.CTkLabel(
+            self.history_empty_frame,
+            text=t("history_empty_title", self.language),
+            font=ctk.CTkFont(family=APP_FONT, size=14, weight="bold"),
+            text_color=THEME["text"],
+            anchor="center",
+            justify="center",
+        )
+        self.history_empty_title_lbl.pack(anchor="center")
+        self.history_empty_sub_lbl = ctk.CTkLabel(
+            self.history_empty_frame,
+            text=t("history_empty_sub", self.language),
+            font=ctk.CTkFont(family=APP_FONT, size=11),
+            text_color=THEME["text_muted"],
+            anchor="center",
+            justify="center",
+            wraplength=460,
+        )
+        self.history_empty_sub_lbl.pack(pady=(4, 0), anchor="center")
 
         # ─── Status Bar ───
         self.statusbar = ctk.CTkLabel(
-            self, text="Siap mengunduh — Server aktif di http://127.0.0.1:5000",
-            font=ctk.CTkFont(size=11), text_color=THEME["text_muted"],
-            anchor="w", height=24
+            self,
+            text=t("status_ready", self.language),
+            font=ctk.CTkFont(family=APP_FONT, size=11),
+            text_color=THEME["text_muted"],
+            anchor="w",
+            height=24,
         )
         self.statusbar.pack(fill="x", padx=20, pady=(0, 8))
 
@@ -944,6 +1504,7 @@ class App(ctk.CTk):
     # ─── UI helpers ───
 
     def _refresh_queue_summary(self):
+        lang = self.language
         total = len(self.download_items)
         active = sum(
             1 for i in self.download_items
@@ -951,24 +1512,26 @@ class App(ctk.CTk):
         )
         done = sum(1 for i in self.download_items if i.status == "complete")
         if total == 0:
-            self.queue_title_label.configure(text="Antrean Unduhan (0)")
-            if not self.empty_state_frame.winfo_ismapped():
-                self.empty_state_frame.pack(fill="both", expand=True, pady=24)
+            self.queue_title_label.configure(text=t("queue_summary", lang, total=0, active=0, done=0))
+            self.empty_state_frame.place(relx=0.5, rely=0.47, anchor="center")
+            self.empty_state_frame.lift()
         else:
-            if self.empty_state_frame.winfo_ismapped():
-                self.empty_state_frame.pack_forget()
+            self.empty_state_frame.place_forget()
             self.queue_title_label.configure(
-                text=f"Antrean Unduhan ({total} item • {active} aktif • {done} selesai)"
+                text=t("queue_summary", lang, total=total, active=active, done=done)
             )
+        self.tab_queue_btn.configure(text=t("tab_queue", lang, count=total))
+        self.tab_history_btn.configure(text=t("tab_history", lang, count=len(self.history)))
 
-    def _refresh_cookie_status(self):
+    def _refresh_cookie_status(self, reschedule: bool = True):
         """Periodically reflect whether extension-synced cookies.txt is ready."""
+        lang = self.language
         has_cookies, count = get_cookies_status(self.app_dir)
         dot = "◉" if self._pill_pulse else "●"
         if has_cookies:
-            self._pill_base_text = f"Ready • {count} cookies"
+            self._pill_base_text = t("ready_cookies", lang, count=count)
             self.cookies_status_label.configure(
-                text=f"✓ Cookies tersinkron ({count})",
+                text=t("cookies_synced", lang, count=count),
                 text_color="#059669",
             )
             self.header_cookie_pill.configure(
@@ -977,15 +1540,16 @@ class App(ctk.CTk):
         else:
             detected = detect_browsers()
             detected_text = ", ".join(detected) if detected else "none"
-            self._pill_base_text = "Port 5000 Active"
+            self._pill_base_text = t("port_active", lang)
             self.cookies_status_label.configure(
-                text=f"Browser: {detected_text} (buka browser dgn Extension untuk auto-sync)",
+                text=t("cookies_browser_hint", lang, browsers=detected_text),
                 text_color=THEME["text_muted"],
             )
             self.header_cookie_pill.configure(
                 text=f"{dot} {self._pill_base_text}", fg_color="#0F766E"
             )
-        self.after(5000, self._refresh_cookie_status)
+        if reschedule:
+            self.after(5000, self._refresh_cookie_status)
 
     def _pulse_header_pill(self):
         """Subtle breathing pulse on the live server indicator pill."""
@@ -998,34 +1562,395 @@ class App(ctk.CTk):
 
     def _sync_format_ui(self):
         """Enable/disable format selector and update hint according to detected media category."""
+        lang = self.language
         cat = self._main_category
         res = self.resolution_var.get()
         fmt = self.format_var.get()
         if cat == "video":
-            self.main_format_title.configure(text="Format")
+            self.main_format_title.configure(text=t("format_label", lang))
             if "Audio Only" in res:
                 self.format_menu.configure(state="disabled")
-                self.format_hint_label.configure(text="Audio", text_color=THEME["text_muted"])
+                self.format_hint_label.configure(text=t("hint_audio", lang), text_color=THEME["text_muted"])
             else:
                 self.format_menu.configure(state="normal")
                 if "H.264" in fmt:
-                    self.format_hint_label.configure(text="✓ Anti-AV1", text_color="#059669")
+                    self.format_hint_label.configure(text=t("hint_anti_av1", lang), text_color="#059669")
                 elif "WEBM" in fmt:
                     self.format_hint_label.configure(text="VP9/Opus", text_color=THEME["text_muted"])
                 else:
                     self.format_hint_label.configure(text="Auto Codec", text_color=THEME["text_muted"])
         elif cat == "image":
-            self.main_format_title.configure(text="Format Gambar")
+            self.main_format_title.configure(text=t("format_image", lang))
             self.format_menu.configure(state="disabled" if self._main_detected_ext == "svg" else "normal")
-            self.format_hint_label.configure(text="🖼️ Gambar", text_color="#059669")
+            self.format_hint_label.configure(text=t("hint_image", lang), text_color="#059669")
         elif cat == "audio":
-            self.main_format_title.configure(text="Format Audio")
+            self.main_format_title.configure(text=t("format_audio", lang))
             self.format_menu.configure(state="normal")
-            self.format_hint_label.configure(text="🎵 Audio", text_color="#7C3AED")
+            self.format_hint_label.configure(text=f"🎵 {t('hint_audio', lang)}", text_color="#7C3AED")
         else:
-            self.main_format_title.configure(text="Tipe File")
+            self.main_format_title.configure(text=t("format_file", lang))
             self.format_menu.configure(state="disabled")
-            self.format_hint_label.configure(text="📦 File", text_color="#0F766E")
+            self.format_hint_label.configure(text=t("hint_file", lang), text_color="#0F766E")
+
+    def _apply_language(self):
+        """Refresh every visible label, button, placeholder, and card to match self.language."""
+        lang = self.language
+        self.title(t("app_title", lang))
+        self.hdr_title_label.configure(text=t("app_title", lang))
+        self.hdr_version_badge.configure(text=t("version_badge", lang))
+        self.settings_btn.configure(text=t("settings_btn", lang))
+        cur_appearance = ctk.get_appearance_mode()
+        self.theme_btn.configure(
+            text=t("theme_light", lang) if cur_appearance == "Dark" else t("theme_dark", lang)
+        )
+        self.url_card_title.configure(text=t("url_section_title", lang))
+        try:
+            self.url_entry.configure(placeholder_text=t("url_placeholder", lang))
+            self.history_search_entry.configure(placeholder_text=t("history_search_ph", lang))
+        except Exception:
+            pass
+        self.paste_btn.configure(text=t("paste_btn", lang))
+        self.quality_col_label.configure(text=t("quality_label", lang))
+        self.browser_col_label.configure(text=t("cookies_label", lang))
+        self.download_btn.configure(text=t("download_now", lang))
+        self.folder_btn.configure(text=t("choose_folder", lang))
+        self.open_folder_btn.configure(text=t("open_folder", lang))
+        self.folder_label.configure(text=t("default_folder_lbl", lang, folder=self.download_folder))
+
+        self.clear_done_btn.configure(text=t("clear_done", lang))
+        self.resume_all_btn.configure(text=t("resume_all", lang))
+        self.pause_all_btn.configure(text=t("pause_all", lang))
+        self.queue_empty_title_lbl.configure(text=t("queue_empty_title", lang))
+        self.queue_empty_sub_lbl.configure(text=t("queue_empty_sub", lang))
+
+        # Preserve category selection when updating filter dropdown values
+        prev_cat = self._selected_history_filter()
+        all_lbl = t("history_filter_all", lang)
+        filter_values = [all_lbl, "Video", "Image", "Audio", "File"]
+        self.history_filter_menu.configure(values=filter_values)
+        if prev_cat == "all":
+            self.history_filter_var.set(all_lbl)
+
+        self.history_clear_btn.configure(text=t("history_clear", lang))
+        self.history_empty_title_lbl.configure(text=t("history_empty_title", lang))
+        self.history_empty_sub_lbl.configure(text=t("history_empty_sub", lang))
+
+        self._sync_format_ui()
+        self._refresh_queue_summary()
+        self._refresh_cookie_status(reschedule=False)
+
+        for item in self.download_items:
+            item.refresh_language()
+
+        if self._active_tab == "history":
+            self._render_history()
+        else:
+            self._history_dirty = True
+
+        if _is_port_in_use():
+            pass
+        else:
+            self.statusbar.configure(text=t("status_ready", lang))
+
+    def _switch_tab(self, tab_name: str, silent: bool = False):
+        """Switch main view cleanly between Active Queue and Download History."""
+        if not silent:
+            SoundFX.play("click")
+        self._active_tab = "history" if tab_name == "history" else "queue"
+        if self._active_tab == "queue":
+            self.history_view.pack_forget()
+            self.queue_view.pack(fill="both", expand=True)
+            self.tab_queue_btn.configure(fg_color=THEME["tab_active"], text_color=THEME["primary"])
+            self.tab_history_btn.configure(fg_color="transparent", text_color=THEME["text_muted"])
+        else:
+            self.queue_view.pack_forget()
+            self.history_view.pack(fill="both", expand=True)
+            self.tab_history_btn.configure(fg_color=THEME["tab_active"], text_color=THEME["primary"])
+            self.tab_queue_btn.configure(fg_color="transparent", text_color=THEME["text_muted"])
+            if self._history_dirty or not self.history_frame.winfo_children():
+                self._render_history()
+
+    def _open_settings(self):
+        """Open Settings modal dialog synced cleanly with the main App."""
+        SoundFX.play("click")
+        current = {
+            "language": self.language,
+            "theme": self.theme_mode,
+            "download_folder": self.download_folder,
+            "resolution": self._saved_video_quality if self._main_category != "video" else self.resolution_var.get(),
+            "format": self._saved_video_format if self._main_category != "video" else self.format_var.get(),
+            "browser": self.browser_var.get(),
+            "minimize_to_tray": self.minimize_to_tray,
+            "sound_enabled": self.sound_enabled,
+            "save_history": self.save_history,
+            "auto_open_idm": self.auto_open_idm,
+        }
+        SettingsWindow(
+            self,
+            current_settings=current,
+            browser_values=list(self.browser_menu.cget("values")),
+            app_dir=self.app_dir,
+            on_apply=self._apply_settings_payload,
+            on_clear_cookies=self._clear_synced_cookies,
+        )
+
+    def _apply_settings_payload(self, payload: dict):
+        """Apply updated settings payload immediately and persist."""
+        self.language = normalize_lang(payload.get("language", self.language))
+
+        new_theme = payload.get("theme", self.theme_mode)
+        if new_theme in ("Light", "Dark", "System"):
+            self.theme_mode = new_theme
+            ctk.set_appearance_mode(new_theme)
+
+        folder = payload.get("download_folder", "")
+        if folder and os.path.isdir(folder):
+            self.download_folder = folder
+
+        res = payload.get("resolution")
+        if res in QUALITY_OPTIONS:
+            self._saved_video_quality = res
+            if self._main_category == "video":
+                self.resolution_var.set(res)
+
+        fmt = payload.get("format")
+        if fmt in FORMAT_OPTIONS:
+            self._saved_video_format = fmt
+            if self._main_category == "video":
+                self.format_var.set(fmt)
+
+        br = payload.get("browser")
+        if br in self.browser_menu.cget("values"):
+            self.browser_var.set(br)
+
+        self.minimize_to_tray = bool(payload.get("minimize_to_tray", self.minimize_to_tray))
+        self.sound_enabled = bool(payload.get("sound_enabled", True))
+        SoundFX.set_enabled(self.sound_enabled)
+        self.save_history = bool(payload.get("save_history", True))
+        self.auto_open_idm = bool(payload.get("auto_open_idm", True))
+
+        self._save_settings()
+        self._apply_language()
+        self.statusbar.configure(text=t("set_saved_status", self.language))
+
+    def _clear_synced_cookies(self):
+        cookies_file = os.path.join(self.app_dir, "cookies.txt")
+        try:
+            if os.path.isfile(cookies_file):
+                os.remove(cookies_file)
+        except Exception:
+            pass
+        self._refresh_cookie_status(reschedule=False)
+        self.statusbar.configure(text=t("set_cookies_cleared", self.language))
+
+    # ─── Persistent Download History ───
+
+    def _history_path(self) -> str:
+        return os.path.join(self.app_dir, "history.json")
+
+    def _load_history(self):
+        try:
+            if not os.path.isfile(self._history_path()):
+                self.history = []
+                return
+            with open(self._history_path(), "r", encoding="utf-8") as f:
+                items = json.load(f)
+            if isinstance(items, list):
+                self.history = items
+        except Exception:
+            self.history = []
+
+    def _save_history(self):
+        try:
+            tmp_path = self._history_path() + ".tmp"
+            with open(tmp_path, "w", encoding="utf-8") as f:
+                json.dump(self.history[:500], f, indent=2)
+            os.replace(tmp_path, self._history_path())
+        except Exception:
+            pass
+
+    def _record_history(
+        self,
+        url: str,
+        title: str,
+        quality: str,
+        out_format: str,
+        output_path: str = "",
+        media_category: str = "video",
+        total_bytes: int = 0,
+    ):
+        if not self.save_history:
+            return
+        size = int(total_bytes or 0)
+        if output_path and os.path.isfile(output_path):
+            try:
+                size = os.path.getsize(output_path) or size
+            except OSError:
+                pass
+        entry = {
+            "id": uuid.uuid4().hex[:10],
+            "url": url,
+            "title": title or os.path.basename(output_path or "") or url,
+            "time": datetime.now().isoformat(),
+            "quality": quality,
+            "format": out_format,
+            "category": (media_category or "video").lower(),
+            "output_path": output_path,
+            "size_bytes": size,
+        }
+        self.history.insert(0, entry)
+        self.history = self.history[:500]
+        self._save_history()
+        self._refresh_queue_summary()
+        if self._active_tab == "history":
+            self._render_history()
+        else:
+            self._history_dirty = True
+
+    def _selected_history_filter(self) -> str:
+        val = (self.history_filter_var.get() or "").strip()
+        if val == "Video":
+            return "video"
+        if val == "Image":
+            return "image"
+        if val == "Audio":
+            return "audio"
+        if val == "File":
+            return "file"
+        return "all"
+
+    def _render_history(self):
+        self._history_dirty = False
+        lang = self.language
+        for child in list(self.history_frame.winfo_children()):
+            child.destroy()
+
+        query = (self.history_search_var.get() or "").strip().lower()
+        cat_filter = self._selected_history_filter()
+
+        filtered = []
+        for entry in self.history:
+            cat = (entry.get("category") or "video").lower()
+            if cat_filter == "file":
+                if cat in ("video", "image", "audio"):
+                    continue
+            elif cat_filter != "all" and cat != cat_filter:
+                continue
+
+            if query:
+                hay = " ".join([
+                    str(entry.get("title", "")),
+                    str(entry.get("format", "")),
+                    str(entry.get("quality", "")),
+                    str(entry.get("url", "")),
+                ]).lower()
+                if query not in hay:
+                    continue
+            filtered.append(entry)
+
+        self.history_title_label.configure(text=t("history_title", lang, count=len(filtered)))
+        self.tab_history_btn.configure(text=t("tab_history", lang, count=len(self.history)))
+
+        if not filtered:
+            self.history_empty_frame.place(relx=0.5, rely=0.47, anchor="center")
+            self.history_empty_frame.lift()
+            return
+
+        self.history_empty_frame.place_forget()
+
+        for entry in filtered[:120]:
+            card = HistoryItemCard(
+                self.history_frame,
+                entry=entry,
+                lang=lang,
+                on_open_file=self._open_history_file,
+                on_open_folder=self._open_history_folder,
+                on_redownload=self._redownload_history_entry,
+                on_copy_url=self._copy_history_url,
+                on_delete=self._delete_history_entry,
+            )
+            card.pack(fill="x", pady=5, padx=6)
+
+    def _clear_history(self):
+        SoundFX.play("click")
+        if not self.history:
+            return
+        if not messagebox.askyesno(
+            t("app_title", self.language),
+            t("history_clear_confirm", self.language),
+            parent=self,
+        ):
+            return
+        self.history.clear()
+        self._save_history()
+        self._refresh_queue_summary()
+        self._render_history()
+
+    def _delete_history_entry(self, entry: dict):
+        SoundFX.play("click")
+        target_id = entry.get("id")
+        self.history = [
+            e for e in self.history
+            if (target_id and e.get("id") != target_id) or (not target_id and e is not entry)
+        ]
+        self._save_history()
+        self._refresh_queue_summary()
+        self._render_history()
+
+    def _open_history_file(self, entry: dict):
+        SoundFX.play("click")
+        path = entry.get("output_path") or ""
+        if path and os.path.isfile(path):
+            try:
+                os.startfile(path)
+            except Exception:
+                pass
+
+    def _open_history_folder(self, entry: dict):
+        SoundFX.play("click")
+        path = entry.get("output_path") or ""
+        if path and os.path.isfile(path):
+            try:
+                subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+                return
+            except Exception:
+                pass
+        folder = os.path.dirname(path) if path else self.download_folder
+        if not folder or not os.path.isdir(folder):
+            folder = self.download_folder
+        try:
+            os.startfile(folder)
+        except Exception:
+            pass
+
+    def _redownload_history_entry(self, entry: dict):
+        SoundFX.play("click")
+        url = entry.get("url") or ""
+        if not url:
+            return
+        cat = (entry.get("category") or "").lower()
+        q = entry.get("quality") or self.resolution_var.get()
+        fmt = entry.get("format") or self.format_var.get()
+        self._open_idm_prompt(
+            url=url,
+            quality=q if q in QUALITY_OPTIONS else self.resolution_var.get(),
+            out_format=fmt if cat == "video" else fmt,
+            browser=self.browser_var.get(),
+            server_download_id=None,
+            clear_entry=False,
+            media_category=cat if cat in ("image", "audio", "document", "archive", "file") else "",
+        )
+
+    def _copy_history_url(self, entry: dict):
+        SoundFX.play("click")
+        url = entry.get("url") or ""
+        if url:
+            try:
+                self.clipboard_clear()
+                self.clipboard_append(url)
+                self.statusbar.configure(text=t("history_copied", self.language))
+            except Exception:
+                pass
 
     def _schedule_main_mode_sync(self, _event=None):
         if self._mode_after_id:
@@ -1132,6 +2057,14 @@ class App(ctk.CTk):
                 return
             if download_id is None:
                 return
+            if action == "dismiss_prompt":
+                win = self._open_prompts.pop(download_id, None)
+                if win and win.winfo_exists():
+                    try:
+                        win.destroy()
+                    except Exception:
+                        pass
+                return
             item = self.server_items.get(download_id)
             if not item:
                 return
@@ -1168,7 +2101,9 @@ class App(ctk.CTk):
         folder = filedialog.askdirectory(initialdir=self.download_folder)
         if folder:
             self.download_folder = folder
-            self.folder_label.configure(text=f"📁 Default folder: {self.download_folder}")
+            self.folder_label.configure(
+                text=t("default_folder_lbl", self.language, folder=self.download_folder)
+            )
             self._save_settings()
 
     def _open_folder(self):
@@ -1179,15 +2114,18 @@ class App(ctk.CTk):
         SoundFX.play("click")
         current = ctk.get_appearance_mode()
         new_mode = "Dark" if current == "Light" else "Light"
+        self.theme_mode = new_mode
         ctk.set_appearance_mode(new_mode)
-        self.theme_btn.configure(text="☀️ Light" if new_mode == "Dark" else "🌙 Dark")
+        self.theme_btn.configure(
+            text=t("theme_light", self.language) if new_mode == "Dark" else t("theme_dark", self.language)
+        )
         self._save_settings()
 
     def _start_download(self):
         url = self.url_entry.get().strip()
         if not url:
             SoundFX.play("error")
-            messagebox.showwarning("Perhatian", "Masukkan tautan video/media terlebih dahulu!")
+            messagebox.showwarning(t("warn_title", self.language), t("warn_enter_url", self.language))
             return
 
         self._save_settings()
@@ -1220,6 +2158,8 @@ class App(ctk.CTk):
         """Open IDM Save Location dialog, then transition into IDM Download Progress Window."""
 
         def on_confirm_start(win: IDMDownloadWindow, params: dict) -> DownloadItem:
+            if server_download_id is not None:
+                self._open_prompts.pop(server_download_id, None)
             if clear_entry:
                 self.url_entry.delete(0, "end")
                 self._sync_main_media_mode()
@@ -1227,7 +2167,9 @@ class App(ctk.CTk):
             chosen_folder = params["save_folder"]
             if chosen_folder and os.path.isdir(chosen_folder):
                 self.download_folder = chosen_folder
-                self.folder_label.configure(text=f"📁 Default folder: {self.download_folder}")
+                self.folder_label.configure(
+                    text=t("default_folder_lbl", self.language, folder=self.download_folder)
+                )
                 self._save_settings()
 
             item = DownloadItem(
@@ -1254,6 +2196,7 @@ class App(ctk.CTk):
                 on_remove=self._remove_item,
                 on_open_window=self._open_item_window,
                 on_state_change=self._on_queue_state_changed,
+                get_lang=lambda: self.language,
             )
             item.pack(fill="x", pady=5, padx=6)
             flash_widget_border(item, THEME["primary"], THEME["border"], duration_ms=700)
@@ -1271,6 +2214,8 @@ class App(ctk.CTk):
             return item
 
         def on_download_later(params: dict):
+            if server_download_id is not None:
+                self._open_prompts.pop(server_download_id, None)
             if clear_entry:
                 self.url_entry.delete(0, "end")
                 self._sync_main_media_mode()
@@ -1298,6 +2243,7 @@ class App(ctk.CTk):
                 on_remove=self._remove_item,
                 on_open_window=self._open_item_window,
                 on_state_change=self._on_queue_state_changed,
+                get_lang=lambda: self.language,
             )
             item.pack(fill="x", pady=5, padx=6)
             flash_widget_border(item, THEME["primary"], THEME["border"], duration_ms=700)
@@ -1314,13 +2260,10 @@ class App(ctk.CTk):
 
         def on_cancel_dialog():
             if server_download_id is not None:
-                backend_server.sync_gui_state(
-                    server_download_id,
-                    status="cancelled",
-                    title="Cancelled by user",
-                )
+                self._open_prompts.pop(server_download_id, None)
+                backend_server.remove_server_entry(server_download_id)
 
-        IDMDownloadWindow(
+        win = IDMDownloadWindow(
             self,
             url=url,
             default_folder=self.download_folder,
@@ -1337,7 +2280,10 @@ class App(ctk.CTk):
             on_start_download=on_confirm_start,
             on_download_later=on_download_later,
             on_cancel_dialog=on_cancel_dialog,
+            language=self.language,
         )
+        if server_download_id is not None:
+            self._open_prompts[server_download_id] = win
 
     def _on_queue_state_changed(self):
         self._refresh_queue_summary()
@@ -1365,6 +2311,7 @@ class App(ctk.CTk):
             referer=item.referer,
             user_agent=item.user_agent,
             existing_item=item,
+            language=self.language,
         )
         item.idm_window = win
         win.sync_from_item(item)
@@ -1388,6 +2335,7 @@ class App(ctk.CTk):
                 pass
         if item.server_download_id is not None:
             self.server_items.pop(item.server_download_id, None)
+            backend_server.remove_server_entry(item.server_download_id)
         if item in self.download_items:
             self.download_items.remove(item)
         item.destroy()
@@ -1473,14 +2421,10 @@ class App(ctk.CTk):
             final_name = item.title_text if item.title_text not in ("", "Fetching info...") else os.path.basename(final_path)
             self.after(0, item.set_title, final_name)
             self.after(0, lambda fp=final_path: item.set_complete(output_path=fp))
-            self.after(0, lambda: self.statusbar.configure(text="✅ Unduhan selesai!"))
-            self.history.append({
-                "url": url,
-                "title": final_name,
-                "time": datetime.now().isoformat(),
-                "quality": direct_cat,
-                "format": out_format,
-            })
+            self.after(0, lambda: self.statusbar.configure(text=t("status_complete", self.language)))
+            self.after(0, lambda u=url, fn=final_name, dc=direct_cat, fmt=out_format, fp=final_path: self._record_history(
+                url=u, title=fn, quality=dc, out_format=fmt, output_path=fp, media_category=dc
+            ))
 
         def run_direct_safe(target_url: str, direct_cat: str, direct_ext: str) -> bool:
             try:
@@ -1488,14 +2432,14 @@ class App(ctk.CTk):
             except Exception as e:
                 if isinstance(e, DownloadCancelledError) or item.cancel_flag:
                     self.after(0, item.set_cancelled)
-                    self.after(0, lambda: self.statusbar.configure(text="🚫 Unduhan dibatalkan"))
+                    self.after(0, lambda: self.statusbar.configure(text=t("status_cancelled", self.language)))
                     return True
                 if isinstance(e, DownloadPausedError) or item.pause_flag:
                     self.after(0, item.set_paused)
-                    self.after(0, lambda: self.statusbar.configure(text="⏸️ Unduhan dijeda"))
+                    self.after(0, lambda: self.statusbar.configure(text=t("status_paused", self.language)))
                     return True
                 self.after(0, item.set_error, strip_ansi(str(e))[:220])
-                self.after(0, lambda: self.statusbar.configure(text="❌ Terjadi error (bisa di-resume)"))
+                self.after(0, lambda: self.statusbar.configure(text=t("status_error", self.language)))
             return True
 
         # Direct non-video path (image, audio, document, archive, generic file)
@@ -1622,12 +2566,12 @@ class App(ctk.CTk):
                     if headers:
                         attempt_opts["http_headers"] = headers
                     self.after(0, lambda n=name: item.set_stage(
-                        "fetching_info", f"🔑 Mencoba cookies: {n}...", "#D97706"
+                        "fetching_info", f"🔑 Trying cookies: {n}...", "#D97706"
                     ))
 
                     with yt_dlp.YoutubeDL(attempt_opts) as ydl:
                         self.after(0, lambda: item.set_stage(
-                            "fetching_info", "🔍 Mengambil info video...", "#D97706"
+                            "fetching_info", "🔍 Fetching media info...", "#D97706"
                         ))
                         info = ydl.extract_info(cand_url, download=False)
                         check_control()
@@ -1647,8 +2591,8 @@ class App(ctk.CTk):
                             item.stream_info = stream_desc
 
                         self.after(0, item.set_title, title)
-                        self.after(0, lambda t=title: self.statusbar.configure(
-                            text=f"⬇️ Mengunduh: {t}"
+                        self.after(0, lambda ttl=title: self.statusbar.configure(
+                            text=t("status_downloading", self.language, title=ttl)
                         ))
                         self.after(0, self._save_queue)
 
@@ -1676,26 +2620,21 @@ class App(ctk.CTk):
                     )
 
                     self.after(0, lambda fp=final_path: item.set_complete(output_path=fp))
-                    self.after(0, lambda: self.statusbar.configure(text="✅ Unduhan selesai!"))
-
-                    self.history.append({
-                        "url": url,
-                        "title": title,
-                        "time": datetime.now().isoformat(),
-                        "quality": resolution,
-                        "format": out_format,
-                    })
+                    self.after(0, lambda: self.statusbar.configure(text=t("status_complete", self.language)))
+                    self.after(0, lambda u=url, ttl=title, q=resolution, fmt=out_format, fp=final_path, cat=item_cat, sz=item.total_bytes: self._record_history(
+                        url=u, title=ttl, quality=q, out_format=fmt, output_path=fp, media_category=cat, total_bytes=sz
+                    ))
                     return
 
                 except Exception as e:
                     if isinstance(e, DownloadCancelledError) or item.cancel_flag:
                         self.after(0, item.set_cancelled)
-                        self.after(0, lambda: self.statusbar.configure(text="🚫 Unduhan dibatalkan"))
+                        self.after(0, lambda: self.statusbar.configure(text=t("status_cancelled", self.language)))
                         return
 
                     if isinstance(e, DownloadPausedError) or item.pause_flag:
                         self.after(0, item.set_paused)
-                        self.after(0, lambda: self.statusbar.configure(text="⏸️ Unduhan dijeda"))
+                        self.after(0, lambda: self.statusbar.configure(text=t("status_paused", self.language)))
                         return
 
                     err_str = strip_ansi(str(e))
@@ -1704,14 +2643,14 @@ class App(ctk.CTk):
                     last_error = e
                     if is_cookie_or_auth_error(err_str):
                         self.after(0, lambda n=name: item.set_stage(
-                            "fetching_info", f"⚠️ {n} gagal, mencoba opsi berikutnya...", "#D97706"
+                            "fetching_info", f"⚠️ {n} failed, trying next option...", "#D97706"
                         ))
                         continue
                     break
 
         err_msg = format_auth_failure_message(last_error, had_dpapi_error, has_cookies_txt)
         self.after(0, item.set_error, strip_ansi(err_msg)[:220])
-        self.after(0, lambda: self.statusbar.configure(text="❌ Terjadi error (bisa di-resume)"))
+        self.after(0, lambda: self.statusbar.configure(text=t("status_error", self.language)))
 
     # ─── Persistence (Settings & Queue) ───
 
@@ -1730,7 +2669,12 @@ class App(ctk.CTk):
                 "browser": self.browser_var.get(),
                 "resolution": res_save,
                 "format": fmt_save,
-                "theme": ctk.get_appearance_mode(),
+                "theme": self.theme_mode,
+                "language": self.language,
+                "minimize_to_tray": bool(self.minimize_to_tray),
+                "sound_enabled": bool(self.sound_enabled),
+                "save_history": bool(self.save_history),
+                "auto_open_idm": bool(self.auto_open_idm),
             }
             with open(self._settings_path(), "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2)
@@ -1741,14 +2685,21 @@ class App(ctk.CTk):
         try:
             with open(self._settings_path(), "r", encoding="utf-8") as f:
                 data = json.load(f)
+            self.language = normalize_lang(data.get("language", DEFAULT_LANGUAGE))
+            self.sound_enabled = bool(data.get("sound_enabled", True))
+            SoundFX.set_enabled(self.sound_enabled)
+            self.minimize_to_tray = bool(data.get("minimize_to_tray", bool(IS_FROZEN)))
+            self.save_history = bool(data.get("save_history", True))
+            self.auto_open_idm = bool(data.get("auto_open_idm", True))
+
             if "download_folder" in data and os.path.isdir(data["download_folder"]):
                 self.download_folder = data["download_folder"]
-                self.folder_label.configure(text=f"📁 Default folder: {self.download_folder}")
             if "browser" in data:
                 valid_browsers = self.browser_menu.cget("values")
                 if data["browser"] in valid_browsers:
                     self.browser_var.set(data["browser"])
             if "resolution" in data and data["resolution"] in QUALITY_OPTIONS:
+                self._saved_video_quality = data["resolution"]
                 self.resolution_var.set(data["resolution"])
             if "format" in data:
                 fmt = data["format"]
@@ -1757,13 +2708,14 @@ class App(ctk.CTk):
                 elif fmt == "MKV":
                     fmt = "MKV (Auto)"
                 if fmt in FORMAT_OPTIONS:
+                    self._saved_video_format = fmt
                     self.format_var.set(fmt)
-            if data.get("theme") in ("Light", "Dark"):
-                ctk.set_appearance_mode(data["theme"])
-                self.theme_btn.configure(text="☀️ Light" if data["theme"] == "Dark" else "🌙 Dark")
+            if data.get("theme") in ("Light", "Dark", "System"):
+                self.theme_mode = data["theme"]
+                ctk.set_appearance_mode(self.theme_mode)
             self._sync_format_ui()
         except Exception:
-            pass
+            SoundFX.set_enabled(self.sound_enabled)
 
     def _save_queue(self):
         """Persist download queue to queue.json so paused/errored items survive app restart."""
@@ -1823,6 +2775,7 @@ class App(ctk.CTk):
                     on_remove=self._remove_item,
                     on_open_window=self._open_item_window,
                     on_state_change=self._on_queue_state_changed,
+                    get_lang=lambda: self.language,
                 )
                 item.pack(fill="x", pady=5, padx=6)
                 self.download_items.append(item)
@@ -1830,8 +2783,8 @@ class App(ctk.CTk):
             pass
 
     def _on_close(self):
-        """Minimize to system tray instead of quitting (frozen mode), or quit (dev)."""
-        if IS_FROZEN:
+        """Minimize to system tray when enabled, otherwise quit cleanly."""
+        if self.minimize_to_tray:
             self._minimize_to_tray()
         else:
             self._quit_app()
@@ -1851,14 +2804,16 @@ class App(ctk.CTk):
             else:
                 img = PILImage.new("RGB", (64, 64), (37, 99, 235))
 
+            lang = self.language
             menu = pystray.Menu(
-                pystray.MenuItem("Tampilkan Jendela", self._tray_show, default=True),
-                pystray.MenuItem("Buka Folder Extension", self._tray_open_ext),
+                pystray.MenuItem(t("tray_show", lang), self._tray_show, default=True),
+                pystray.MenuItem(t("tray_settings", lang), self._tray_settings),
+                pystray.MenuItem(t("tray_open_ext", lang), self._tray_open_ext),
                 pystray.Menu.SEPARATOR,
-                pystray.MenuItem("Keluar", self._tray_quit),
+                pystray.MenuItem(t("tray_quit", lang), self._tray_quit),
             )
             self._tray_icon = pystray.Icon(
-                "IlhamDM", img, "Ilham Download Manager (Port 5000 Aktif)", menu
+                "IlhamDM", img, f"{t('app_title', lang)} ({t('port_active', lang)})", menu
             )
             import threading as _thr
 
@@ -1873,13 +2828,17 @@ class App(ctk.CTk):
                 self._tray_notified = True
                 try:
                     self._tray_icon.notify(
-                        "Server Port 5000 tetap aktif di background. Klik ganda ikon tray untuk membuka lagi.",
-                        "Ilham Download Manager",
+                        t("tray_notify", lang),
+                        t("app_title", lang),
                     )
                 except Exception:
                     pass
         except ImportError:
             self._quit_app()
+
+    def _tray_settings(self, icon=None, item=None):
+        """Restore window from tray and open Settings dialog."""
+        self.after(0, lambda: (self._do_show(), self._open_settings()))
 
     def _tray_open_ext(self, icon=None, item=None):
         """Open bundled browser-extension folder for easy Chrome/Edge sideloading."""

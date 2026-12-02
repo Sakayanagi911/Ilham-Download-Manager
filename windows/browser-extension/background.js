@@ -535,7 +535,7 @@ function registerContextMenus() {
 
 // Sync on install / browser startup
 chrome.runtime.onInstalled.addListener(() => {
-  console.log('Ilham Download Manager v1.0.1 installed!');
+  console.log('Ilham Download Manager v1.0.2 installed!');
   registerContextMenus();
   syncCookiesToServer(true);
 });
@@ -681,10 +681,32 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  if (message.type === 'GET_DOWNLOAD_STATUS') {
-    serverFetch(`/status/${message.downloadId}`)
+  if (message.type === 'REMOVE_DOWNLOAD') {
+    serverFetch(`/remove/${message.downloadId}`, { method: 'POST' })
       .then((res) => res.json())
       .then((data) => sendResponse(data))
+      .catch((err) => sendResponse({ error: err.message }));
+    return true;
+  }
+
+  if (message.type === 'CLEAR_COMPLETED') {
+    serverFetch('/clear-completed', { method: 'POST' })
+      .then((res) => res.json())
+      .then((data) => sendResponse(data))
+      .catch((err) => sendResponse({ error: err.message }));
+    return true;
+  }
+
+  if (message.type === 'GET_DOWNLOAD_STATUS') {
+    serverFetch(`/status/${message.downloadId}`)
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          sendResponse({ ...data, httpStatus: res.status, error: data.error || `HTTP ${res.status}` });
+          return;
+        }
+        sendResponse(data);
+      })
       .catch((err) => sendResponse({ error: err.message }));
     return true;
   }

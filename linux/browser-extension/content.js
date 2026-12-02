@@ -15,14 +15,258 @@
   let activeDownloadId = null;
   let cachedServerOnline = false;
   let autoInterceptEnabled = true;
+  let contentLang = 'en';
+  let soundEnabled = true;
+  let ytBtnPosition = null;
 
   // Universal video overlay tracking: Map<HTMLVideoElement, HTMLElement>
   const videoButtons = new Map();
+  const playerDragOffsets = new WeakMap();
+  const justDraggedEls = new WeakSet();
   let lastHoveredVideo = null;
   let overlayContainer = null;
   let microAudioCtx = null;
 
+  const CONTENT_I18N = {
+    en: {
+      btnText: 'Download with Ilham Download Manager',
+      btnDragTip: 'Drag to move • Click to download',
+      reloaded: '🔄 Extension reloaded — please refresh this page (F5).',
+      offline: '⚠️ Server offline! Start Ilham Download Manager first.',
+      connFailed: '❌ Cannot connect to Ilham Download Manager server!',
+      opening: '🪟 Opening Ilham Download Manager (#{id})',
+      redirected: '🪟 Redirected to Ilham Download Manager (#{id})',
+      openingBtn: 'Opening Ilham DM...',
+      failStart: 'Failed to start download',
+      syncing: '🔑 Syncing browser cookies...',
+      ready: 'Ready',
+      lowDesc: 'Data Saver',
+      formatPrefix: 'Video + Audio',
+      pausedClick: '⏸️ Paused — click Resume to continue',
+      resuming: '🔄 Resuming...',
+      cancelled: '❌ Cancelled',
+      awaiting: '🪟 Choose save location in IDM window...',
+      queued: '⏳ Queued...',
+      fetching: '🔍 Fetching video info...',
+      merging: '⚙️ Merging (FFmpeg)...',
+      converting: '🔄 Converting to H.264 (FFmpeg)...',
+      pausedPct: '⏸️ Paused ({pct}%)',
+      doneMsg: '✅ Done! "{title}"',
+      doneToast: '✅ Download complete: {title}',
+      cancelPct: '❌ Cancelled ({pct}%)',
+      errResume: '❌ ({pct}%) {err} — Click Resume',
+      pauseBtn: '⏸️ Pause',
+      resumeBtn: '▶️ Resume',
+      dismissBtn: '✕ Dismiss',
+    },
+    id: {
+      btnText: 'Download dengan Ilham Download Manager',
+      btnDragTip: 'Seret untuk menggeser • Klik untuk mengunduh',
+      reloaded: '🔄 Extension baru dimuat ulang — refresh halaman ini (F5) dulu.',
+      offline: '⚠️ Server mati! Jalankan Ilham Download Manager terlebih dahulu.',
+      connFailed: '❌ Gagal terhubung ke server Ilham Download Manager!',
+      opening: '🪟 Membuka Ilham Download Manager (#{id})',
+      redirected: '🪟 Dialihkan ke Ilham Download Manager (#{id})',
+      openingBtn: 'Membuka Ilham DM...',
+      failStart: 'Gagal memulai unduhan',
+      syncing: '🔑 Menyinkronkan cookies browser...',
+      ready: 'Siap',
+      lowDesc: 'Hemat Kuota',
+      formatPrefix: 'Video + Audio',
+      pausedClick: '⏸️ Dijeda — klik Resume untuk lanjut',
+      resuming: '🔄 Melanjutkan...',
+      cancelled: '❌ Dibatalkan',
+      awaiting: '🪟 Pilih lokasi simpan di jendela IDM...',
+      queued: '⏳ Dalam antrean...',
+      fetching: '🔍 Mengambil info video...',
+      merging: '⚙️ Menggabungkan (FFmpeg)...',
+      converting: '🔄 Mengonversi ke H.264 (FFmpeg)...',
+      pausedPct: '⏸️ Dijeda ({pct}%)',
+      doneMsg: '✅ Selesai! "{title}"',
+      doneToast: '✅ Unduhan selesai: {title}',
+      cancelPct: '❌ Dibatalkan ({pct}%)',
+      errResume: '❌ ({pct}%) {err} — Klik Resume',
+      pauseBtn: '⏸️ Jeda',
+      resumeBtn: '▶️ Lanjut',
+      dismissBtn: '✕ Tutup',
+    },
+    ja: {
+      btnText: 'Ilham DM でダウンロード',
+      btnDragTip: 'ドラッグして移動 • クリックしてダウンロード',
+      reloaded: '🔄 拡張機能が再読み込みされました — ページを再読み込み(F5)してください。',
+      offline: '⚠️ サーバー未接続！Ilham Download Manager を先に起動してください。',
+      connFailed: '❌ サーバーに接続できません！',
+      opening: '🪟 Ilham DM を起動中 (#{id})',
+      redirected: '🪟 Ilham DM に転送しました (#{id})',
+      openingBtn: '起動中...',
+      failStart: 'ダウンロードを開始できませんでした',
+      syncing: '🔑 Cookieを同期中...',
+      ready: '準備完了',
+      lowDesc: 'データ節約',
+      formatPrefix: '映像 + 音声',
+      pausedClick: '⏸️ 一時停止 — 再開をクリックして続行',
+      resuming: '🔄 再開中...',
+      cancelled: '❌ キャンセル済み',
+      awaiting: '🪟 保存先ウィンドウを選択してください...',
+      queued: '⏳ 待機中...',
+      fetching: '🔍 動画情報を取得中...',
+      merging: '⚙️ 結合処理中 (FFmpeg)...',
+      converting: '🔄 H.264 に変換中 (FFmpeg)...',
+      pausedPct: '⏸️ 一時停止 ({pct}%)',
+      doneMsg: '✅ 完了！ "{title}"',
+      doneToast: '✅ ダウンロード完了: {title}',
+      cancelPct: '❌ キャンセル ({pct}%)',
+      errResume: '❌ ({pct}%) {err} — 再開をクリック',
+      pauseBtn: '⏸️ 一時停止',
+      resumeBtn: '▶️ 再開',
+      dismissBtn: '✕ 閉じる',
+    },
+    es: {
+      btnText: 'Descargar con Ilham Download Manager',
+      btnDragTip: 'Arrastra para mover • Clic para descargar',
+      reloaded: '🔄 Extensión recargada — recarga esta página (F5).',
+      offline: '⚠️ ¡Servidor desconectado! Inicia Ilham Download Manager primero.',
+      connFailed: '❌ ¡No se pudo conectar al servidor de Ilham Download Manager!',
+      opening: '🪟 Abriendo Ilham Download Manager (#{id})',
+      redirected: '🪟 Redirigido a Ilham Download Manager (#{id})',
+      openingBtn: 'Abriendo Ilham DM...',
+      failStart: 'Error al iniciar la descarga',
+      syncing: '🔑 Sincronizando cookies del navegador...',
+      ready: 'Listo',
+      lowDesc: 'Ahorro de datos',
+      formatPrefix: 'Video + Audio',
+      pausedClick: '⏸️ Pausado — haz clic en Reanudar para continuar',
+      resuming: '🔄 Reanudando...',
+      cancelled: '❌ Cancelado',
+      awaiting: '🪟 Elige ubicación de guardado en IDM...',
+      queued: '⏳ En cola...',
+      fetching: '🔍 Obteniendo info del video...',
+      merging: '⚙️ Uniendo (FFmpeg)...',
+      converting: '🔄 Convirtiendo a H.264 (FFmpeg)...',
+      pausedPct: '⏸️ Pausado ({pct}%)',
+      doneMsg: '✅ ¡Listo! "{title}"',
+      doneToast: '✅ Descarga completa: {title}',
+      cancelPct: '❌ Cancelado ({pct}%)',
+      errResume: '❌ ({pct}%) {err} — Clic en Reanudar',
+      pauseBtn: '⏸️ Pausar',
+      resumeBtn: '▶️ Reanudar',
+      dismissBtn: '✕ Quitar',
+    },
+  };
+
+  function normContentLang(lang) {
+    const code = String(lang || 'en').trim().toLowerCase();
+    return CONTENT_I18N[code] ? code : 'en';
+  }
+
+  function tContent(key, vars = {}) {
+    const table = CONTENT_I18N[contentLang] || CONTENT_I18N.en;
+    let tpl = table[key] ?? CONTENT_I18N.en[key] ?? key;
+    for (const [k, v] of Object.entries(vars)) {
+      tpl = tpl.replaceAll(`{${k}}`, String(v));
+    }
+    return tpl;
+  }
+
+  function clampPosition(el, left, top) {
+    const vw = window.innerWidth || document.documentElement?.clientWidth || 1280;
+    const vh = window.innerHeight || document.documentElement?.clientHeight || 720;
+    const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
+    const w = rect.width || el.offsetWidth || 240;
+    const h = rect.height || el.offsetHeight || 40;
+    return {
+      left: Math.round(Math.max(8, Math.min(Math.max(8, vw - w - 8), left))),
+      top: Math.round(Math.max(8, Math.min(Math.max(8, vh - h - 8), top))),
+    };
+  }
+
+  function applyClampedPosition(el, left, top) {
+    const pos = clampPosition(el, left, top);
+    el.style.right = 'auto';
+    el.style.bottom = 'auto';
+    el.style.left = `${pos.left}px`;
+    el.style.top = `${pos.top}px`;
+    return pos;
+  }
+
+  function consumeJustDragged(el) {
+    if (!justDraggedEls.has(el)) return false;
+    justDraggedEls.delete(el);
+    return true;
+  }
+
+  function makeDraggableButton(moveTargetEl, opts = {}) {
+    if (!moveTargetEl) return;
+    let dragging = false;
+    let moved = false;
+    let startMouseX = 0;
+    let startMouseY = 0;
+    let baseLeft = 0;
+    let baseTop = 0;
+    let curLeft = 0;
+    let curTop = 0;
+
+    const cleanup = () => {
+      window.removeEventListener('mousemove', onMouseMove, true);
+      window.removeEventListener('mouseup', onMouseUp, true);
+      moveTargetEl.classList.remove('idm-dragging');
+    };
+
+    const onMouseMove = (ev) => {
+      if (!dragging) return;
+      const dx = ev.clientX - startMouseX;
+      const dy = ev.clientY - startMouseY;
+      if (!moved && Math.hypot(dx, dy) < 5) return;
+
+      if (!moved) {
+        moved = true;
+        moveTargetEl.classList.add('idm-dragging');
+      }
+      ev.preventDefault();
+      const pos = applyClampedPosition(moveTargetEl, baseLeft + dx, baseTop + dy);
+      curLeft = pos.left;
+      curTop = pos.top;
+      if (typeof opts.onDragMove === 'function') {
+        opts.onDragMove(curLeft, curTop);
+      }
+    };
+
+    const onMouseUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      cleanup();
+      if (moved) {
+        justDraggedEls.add(moveTargetEl);
+        setTimeout(() => justDraggedEls.delete(moveTargetEl), 140);
+        if (typeof opts.onDragEnd === 'function') {
+          opts.onDragEnd(curLeft, curTop);
+        }
+      }
+    };
+
+    moveTargetEl.addEventListener('mousedown', (ev) => {
+      if (ev.button !== 0) return;
+      const rect = moveTargetEl.getBoundingClientRect ? moveTargetEl.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+      const vw = window.innerWidth || document.documentElement?.clientWidth || 1280;
+      baseLeft = (rect.width > 0 || rect.left !== 0)
+        ? rect.left
+        : (parseFloat(moveTargetEl.style.left) || Math.max(8, vw - 260));
+      baseTop = (rect.height > 0 || rect.top !== 0)
+        ? rect.top
+        : (parseFloat(moveTargetEl.style.top) || 78);
+      curLeft = baseLeft;
+      curTop = baseTop;
+      startMouseX = ev.clientX;
+      startMouseY = ev.clientY;
+      moved = false;
+      dragging = true;
+      window.addEventListener('mousemove', onMouseMove, true);
+      window.addEventListener('mouseup', onMouseUp, true);
+    });
+  }
+
   function playMicroSound(kind = 'click') {
+    if (!soundEnabled) return;
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return;
@@ -87,6 +331,10 @@
       const data = await chrome.runtime.sendMessage({ type: 'CHECK_SERVER' });
       const online = !!(data && data.status === 'ok');
       cachedServerOnline = online;
+      if (online) {
+        if (data.language) contentLang = normContentLang(data.language);
+        if (typeof data.sound_enabled === 'boolean') soundEnabled = data.sound_enabled;
+      }
       return { online, invalidated: false };
     } catch (err) {
       cachedServerOnline = false;
@@ -127,6 +375,37 @@
   //  MODE 1: YouTube Main Page Floating Button + Panel
   // ═══════════════════════════════════════════════════════════
 
+  function positionQualityPanel() {
+    if (!downloadButton || !qualityPanel) return;
+    const vw = window.innerWidth || document.documentElement?.clientWidth || 1280;
+    const vh = window.innerHeight || document.documentElement?.clientHeight || 720;
+    const bRect = downloadButton.getBoundingClientRect ? downloadButton.getBoundingClientRect() : { left: 0, right: 0, top: 78, bottom: 118, width: 0, height: 0 };
+    const bLeft = (bRect.width > 0 || bRect.left !== 0)
+      ? bRect.left
+      : (parseFloat(downloadButton.style.left) || Math.max(8, vw - 280));
+    const bTop = (bRect.height > 0 || bRect.top !== 0)
+      ? bRect.top
+      : (parseFloat(downloadButton.style.top) || 78);
+    const bWidth = bRect.width || downloadButton.offsetWidth || 260;
+    const bHeight = bRect.height || downloadButton.offsetHeight || 42;
+    const bRight = bLeft + bWidth;
+    const bBottom = bTop + bHeight;
+
+    const pW = qualityPanel.offsetWidth || 310;
+    const pH = qualityPanel.offsetHeight || 430;
+    const rawLeft = bLeft < vw / 2 ? bLeft : (bRight - pW);
+    const panelLeft = Math.round(Math.max(8, Math.min(Math.max(8, vw - pW - 8), rawLeft)));
+    let panelTop = Math.round(bBottom + 8);
+    if (panelTop + pH > vh - 8 && bTop - pH - 8 >= 8) {
+      panelTop = Math.round(bTop - pH - 8);
+    } else {
+      panelTop = Math.round(Math.max(8, Math.min(Math.max(8, vh - pH - 8), panelTop)));
+    }
+    qualityPanel.style.right = 'auto';
+    qualityPanel.style.left = `${panelLeft}px`;
+    qualityPanel.style.top = `${panelTop}px`;
+  }
+
   function createYouTubeDownloadButton() {
     if (downloadButton || !document.body) return;
 
@@ -135,11 +414,12 @@
     downloadButton = document.createElement('div');
     downloadButton.id = 'idm-download-btn';
     downloadButton.innerHTML = `
-      <div class="idm-btn-main" title="Download with Ilham Download Manager">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="white">
+      <div class="idm-btn-main" title="${tContent('btnDragTip')}">
+        <span class="idm-drag-grip" aria-hidden="true">⋮⋮</span>
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="white">
           <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>
         </svg>
-        <span class="idm-btn-text">Download with Ilham Download Manager</span>
+        <span class="idm-btn-text">${tContent('btnText')}</span>
       </div>
     `;
 
@@ -147,7 +427,7 @@
     qualityPanel.id = 'idm-quality-panel';
     qualityPanel.innerHTML = `
       <div class="idm-panel-header">
-        <span>⬇️ Ilham Download Manager <small style="opacity:0.85;font-weight:600;margin-left:4px;">Version 1.0.1</small></span>
+        <span>⬇️ Ilham Download Manager <small style="opacity:0.88;color:#FDE68A;font-weight:700;margin-left:4px;">Version 1.0.2</small></span>
         <button class="idm-close-btn">&times;</button>
       </div>
       <div class="idm-format-bar">
@@ -200,7 +480,7 @@
           <span class="idm-q-icon">📉</span>
           <div>
             <div class="idm-q-title">Low (360p)</div>
-            <div class="idm-q-desc" data-video-desc>Hemat Kuota</div>
+            <div class="idm-q-desc" data-low-desc>${tContent('lowDesc')}</div>
           </div>
         </div>
         <div class="idm-quality-option" data-quality="audio_mp3">
@@ -226,7 +506,7 @@
         </div>
       </div>
       <div class="idm-panel-status">
-        <div id="idm-status"><span class="idm-status-dot"></span> Ready</div>
+        <div id="idm-status"><span class="idm-status-dot"></span> ${tContent('ready')}</div>
         <div id="idm-status-actions"></div>
       </div>
     `;
@@ -234,15 +514,37 @@
     document.body.appendChild(downloadButton);
     document.body.appendChild(qualityPanel);
 
+    if (ytBtnPosition) {
+      applyClampedPosition(downloadButton, ytBtnPosition.left, ytBtnPosition.top);
+      positionQualityPanel();
+    } else if (chrome.storage?.local) {
+      chrome.storage.local.get({ idmYtBtnPos: null }, (res) => {
+        if (res && res.idmYtBtnPos && downloadButton && downloadButton.isConnected) {
+          ytBtnPosition = res.idmYtBtnPos;
+          applyClampedPosition(downloadButton, ytBtnPosition.left, ytBtnPosition.top);
+          positionQualityPanel();
+        }
+      });
+    }
+
+    makeDraggableButton(downloadButton, {
+      onDragMove: () => positionQualityPanel(),
+      onDragEnd: (left, top) => {
+        ytBtnPosition = { left, top };
+        positionQualityPanel();
+        try {
+          chrome.storage?.local?.set({ idmYtBtnPos: ytBtnPosition });
+        } catch {}
+      },
+    });
+
     const formatSelect = qualityPanel.querySelector('#idm-format-select');
     formatSelect.value = FORMAT_LABELS[savedFormat] ? savedFormat : 'mp4_h264';
 
     const syncFormatLabels = () => {
       const label = FORMAT_LABELS[formatSelect.value] || 'MP4';
       qualityPanel.querySelectorAll('[data-video-desc]').forEach((el) => {
-        if (el.textContent !== 'Hemat Kuota') {
-          el.textContent = `Video + Audio, ${label}`;
-        }
+        el.textContent = `${tContent('formatPrefix')}, ${label}`;
       });
     };
     syncFormatLabels();
@@ -252,17 +554,25 @@
       syncFormatLabels();
     });
 
-    downloadButton.querySelector('.idm-btn-main').addEventListener('click', async () => {
+    downloadButton.querySelector('.idm-btn-main').addEventListener('click', async (e) => {
+      if (consumeJustDragged(downloadButton)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
       playMicroSound('click');
       const status = await checkServer();
       if (status.invalidated) {
-        showNotification('🔄 Extension baru di-reload — refresh halaman ini (F5) dulu.', 'error');
+        showNotification(tContent('reloaded'), 'error');
         return;
       }
       if (!status.online) {
-        showNotification('⚠️ Server offline! Jalankan start.bat / app.py dulu.', 'error');
+        showNotification(tContent('offline'), 'error');
         return;
       }
+      const btnTextEl = downloadButton.querySelector('.idm-btn-text');
+      if (btnTextEl) btnTextEl.textContent = tContent('btnText');
+      positionQualityPanel();
       qualityPanel.classList.toggle('idm-panel-visible');
     });
 
@@ -277,7 +587,7 @@
         const url = window.location.href;
 
         opt.style.background = 'rgba(76, 175, 80, 0.3)';
-        updateStatus('🔑 Syncing Brave cookies...');
+        updateStatus(tContent('syncing'));
 
         try {
           const data = await chrome.runtime.sendMessage({
@@ -293,7 +603,7 @@
           if (data && data.success) {
             playMicroSound('success');
             updateStatus(`✅ ${data.message}`);
-            showNotification(`🪟 Membuka IDM Download Manager (#${data.download_id})`, 'success');
+            showNotification(tContent('opening', { id: data.download_id }), 'success');
             if (data.download_id) monitorDownload(data.download_id);
           } else {
             playMicroSound('error');
@@ -302,8 +612,8 @@
             showNotification(`❌ Error: ${errMsg}`, 'error');
           }
         } catch {
-          updateStatus('❌ Server connection failed!');
-          showNotification('❌ Cannot connect to server. Jalankan start.bat / app.py!', 'error');
+          updateStatus('❌ Connection failed!');
+          showNotification(tContent('connFailed'), 'error');
         }
 
         setTimeout(() => {
@@ -328,14 +638,18 @@
     const actionsEl = document.getElementById('idm-status-actions');
     if (!actionsEl) return;
 
-    if (status === 'queued' || status === 'fetching_info' || status === 'downloading') {
+    if (status === 'awaiting_confirm') {
       actionsEl.innerHTML = `
-        <button class="idm-ctl-btn idm-ctl-pause" data-ctl="pause">⏸️ Pause</button>
+        <button class="idm-ctl-btn idm-ctl-cancel" data-ctl="dismiss">${tContent('dismissBtn')}</button>
+      `;
+    } else if (status === 'queued' || status === 'fetching_info' || status === 'downloading') {
+      actionsEl.innerHTML = `
+        <button class="idm-ctl-btn idm-ctl-pause" data-ctl="pause">${tContent('pauseBtn')}</button>
         <button class="idm-ctl-btn idm-ctl-cancel" data-ctl="cancel">✕</button>
       `;
     } else if (status === 'paused' || status === 'error' || status === 'cancelled') {
       actionsEl.innerHTML = `
-        <button class="idm-ctl-btn idm-ctl-resume" data-ctl="resume">▶️ Resume</button>
+        <button class="idm-ctl-btn idm-ctl-resume" data-ctl="resume">${tContent('resumeBtn')}</button>
         <button class="idm-ctl-btn idm-ctl-cancel" data-ctl="cancel">✕</button>
       `;
     } else {
@@ -346,12 +660,20 @@
     actionsEl.querySelectorAll('.idm-ctl-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const ctl = btn.dataset.ctl;
-        if (ctl === 'pause') {
+        if (ctl === 'dismiss') {
+          await chrome.runtime.sendMessage({ type: 'REMOVE_DOWNLOAD', downloadId });
+          if (activeMonitorInterval) {
+            clearInterval(activeMonitorInterval);
+            activeMonitorInterval = null;
+          }
+          updateStatus(tContent('ready'), false);
+          renderStatusActions(downloadId, 'removed');
+        } else if (ctl === 'pause') {
           await chrome.runtime.sendMessage({ type: 'PAUSE_DOWNLOAD', downloadId });
-          updateStatus('⏸️ Paused — klik Resume untuk lanjut');
+          updateStatus(tContent('pausedClick'));
           renderStatusActions(downloadId, 'paused');
         } else if (ctl === 'resume') {
-          updateStatus('🔄 Resuming...');
+          updateStatus(tContent('resuming'));
           await chrome.runtime.sendMessage({ type: 'RESUME_DOWNLOAD', downloadId });
           monitorDownload(downloadId);
         } else if (ctl === 'cancel') {
@@ -360,7 +682,7 @@
             clearInterval(activeMonitorInterval);
             activeMonitorInterval = null;
           }
-          updateStatus('❌ Cancelled');
+          updateStatus(tContent('cancelled'));
           renderStatusActions(downloadId, 'cancelled');
         }
       });
@@ -379,42 +701,48 @@
           type: 'GET_DOWNLOAD_STATUS',
           downloadId,
         });
-        if (!data || data.error && !data.status) throw new Error('poll failed');
+        if (!data || data.httpStatus === 404 || (data.error && !data.status)) {
+          clearInterval(activeMonitorInterval);
+          activeMonitorInterval = null;
+          updateStatus(tContent('ready'), false);
+          renderStatusActions(downloadId, 'removed');
+          return;
+        }
         renderStatusActions(downloadId, data.status);
 
         if (data.status === 'awaiting_confirm') {
-          updateStatus('🪟 Pilih lokasi simpan di jendela IDM...', true);
+          updateStatus(tContent('awaiting'), true);
         } else if (data.status === 'queued') {
-          updateStatus('⏳ Queued...', true);
+          updateStatus(tContent('queued'), true);
         } else if (data.status === 'fetching_info') {
-          updateStatus('🔍 Fetching video info...', true);
+          updateStatus(tContent('fetching'), true);
         } else if (data.status === 'downloading') {
           updateStatus(`⬇️ ${data.percent}% | ${data.speed || ''}`, true);
         } else if (data.status === 'processing') {
-          updateStatus('⚙️ Merging (FFmpeg)...', true);
+          updateStatus(tContent('merging'), true);
         } else if (data.status === 'converting') {
-          updateStatus('🔄 Converting to H.264 (FFmpeg)...', true);
+          updateStatus(tContent('converting'), true);
         } else if (data.status === 'paused') {
-          updateStatus(`⏸️ Paused (${data.percent || 0}%)`, false);
+          updateStatus(tContent('pausedPct', { pct: data.percent || 0 }), false);
           clearInterval(activeMonitorInterval);
           activeMonitorInterval = null;
         } else if (data.status === 'complete') {
           if (lastStatus !== 'complete') {
             playMicroSound('complete');
           }
-          updateStatus(`✅ Done! "${data.title}"`, false);
-          showNotification(`✅ Download complete: ${data.title}`, 'success');
+          updateStatus(tContent('doneMsg', { title: data.title }), false);
+          showNotification(tContent('doneToast', { title: data.title }), 'success');
           clearInterval(activeMonitorInterval);
           activeMonitorInterval = null;
         } else if (data.status === 'cancelled') {
-          updateStatus(`❌ Cancelled (${data.percent || 0}%)`, false);
+          updateStatus(tContent('cancelPct', { pct: data.percent || 0 }), false);
           clearInterval(activeMonitorInterval);
           activeMonitorInterval = null;
         } else if (data.status === 'error') {
           if (lastStatus !== 'error') {
             playMicroSound('error');
           }
-          updateStatus(`❌ (${data.percent || 0}%) ${data.error} — Klik Resume`, false);
+          updateStatus(tContent('errResume', { pct: data.percent || 0, err: data.error }), false);
           clearInterval(activeMonitorInterval);
           activeMonitorInterval = null;
         }
@@ -494,36 +822,60 @@
     return overlayContainer;
   }
 
+  function getVideoDefaultAnchor(video, btn) {
+    const rect = video.getBoundingClientRect();
+    const btnW = btn.offsetWidth || 255;
+    const btnH = btn.offsetHeight || 36;
+    const vh = window.innerHeight || document.documentElement?.clientHeight || 720;
+    const vw = window.innerWidth || document.documentElement?.clientWidth || 1280;
+    return {
+      top: Math.max(8, Math.min(vh - btnH - 8, rect.top + 10)),
+      left: Math.max(8, Math.min(vw - btnW - 8, rect.right - btnW - 10)),
+    };
+  }
+
   function createPlayerButton(video) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'idm-player-btn';
-    btn.title = 'Download with Ilham Download Manager';
+    btn.title = tContent('btnDragTip');
     btn.innerHTML = `
+      <span class="idm-drag-grip" aria-hidden="true">⋮⋮</span>
       <svg class="idm-player-icon" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
         <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>
       </svg>
-      <span class="idm-player-label">Download with Ilham Download Manager</span>
+      <span class="idm-player-label">${tContent('btnText')}</span>
     `;
+
+    makeDraggableButton(btn, {
+      onDragEnd: (left, top) => {
+        const base = getVideoDefaultAnchor(video, btn);
+        playerDragOffsets.set(video, {
+          dx: left - base.left,
+          dy: top - base.top,
+        });
+      },
+    });
 
     btn.addEventListener('click', async (e) => {
       e.preventDefault();
       e.stopPropagation();
+      if (consumeJustDragged(btn)) return;
       playMicroSound('click');
 
       const status = await checkServer();
       if (status.invalidated) {
-        showNotification('🔄 Extension baru di-reload — refresh halaman ini (F5) dulu.', 'error');
+        showNotification(tContent('reloaded'), 'error');
         return;
       }
       if (!status.online) {
-        showNotification('⚠️ Server offline! Jalankan start.bat / app.py dulu.', 'error');
+        showNotification(tContent('offline'), 'error');
         return;
       }
 
       const originalHtml = btn.innerHTML;
       btn.classList.add('idm-player-btn-busy');
-      btn.querySelector('.idm-player-label').textContent = 'Opening Ilham DM...';
+      btn.querySelector('.idm-player-label').textContent = tContent('openingBtn');
 
       try {
         const ytEmbed = resolveEmbeddedYouTubeUrl();
@@ -543,13 +895,13 @@
 
         if (data && data.success) {
           playMicroSound('success');
-          showNotification(`🪟 Membuka IDM Download Manager (#${data.download_id})`, 'success');
+          showNotification(tContent('opening', { id: data.download_id }), 'success');
         } else {
           playMicroSound('error');
-          showNotification(`❌ Error: ${(data && data.error) || 'Gagal memulai unduhan'}`, 'error');
+          showNotification(`❌ Error: ${(data && data.error) || tContent('failStart')}`, 'error');
         }
       } catch {
-        showNotification('❌ Gagal terhubung ke Ilham Download Manager.', 'error');
+        showNotification(tContent('connFailed'), 'error');
       }
 
       setTimeout(() => {
@@ -613,13 +965,19 @@
         container.appendChild(btn);
       }
 
-      const rect = video.getBoundingClientRect();
-      const btnW = btn.offsetWidth || 245;
-      const top = Math.max(8, Math.min(window.innerHeight - 40, rect.top + 10));
-      const left = Math.max(8, Math.min(window.innerWidth - btnW - 8, rect.right - btnW - 10));
+      if (btn.classList.contains('idm-dragging')) continue;
 
-      btn.style.top = `${Math.round(top)}px`;
-      btn.style.left = `${Math.round(left)}px`;
+      const labelEl = btn.querySelector('.idm-player-label');
+      if (labelEl && !btn.classList.contains('idm-player-btn-busy')) {
+        labelEl.textContent = tContent('btnText');
+      }
+
+      const base = getVideoDefaultAnchor(video, btn);
+      const off = playerDragOffsets.get(video) || { dx: 0, dy: 0 };
+      const pos = clampPosition(btn, base.left + off.dx, base.top + off.dy);
+
+      btn.style.top = `${pos.top}px`;
+      btn.style.left = `${pos.left}px`;
     }
   }
 
@@ -750,7 +1108,7 @@
     }).then((data) => {
       if (data && data.success) {
         playMicroSound('start');
-        showNotification(`🪟 Dialihkan ke Ilham Download Manager (#${data.download_id})`, 'success');
+        showNotification(tContent('redirected', { id: data.download_id }), 'success');
       } else {
         cachedServerOnline = false;
         window.open(href, anchor.target || '_self');
@@ -802,7 +1160,14 @@
     }
 
     window.addEventListener('scroll', scheduleRefresh, { passive: true, capture: true });
-    window.addEventListener('resize', scheduleRefresh, { passive: true });
+    window.addEventListener('resize', () => {
+      scheduleRefresh();
+      if (downloadButton && ytBtnPosition) {
+        const pos = applyClampedPosition(downloadButton, ytBtnPosition.left, ytBtnPosition.top);
+        ytBtnPosition = pos;
+        positionQualityPanel();
+      }
+    }, { passive: true });
     window.addEventListener('yt-navigate-finish', handlePageUpdate);
     document.addEventListener('fullscreenchange', scheduleRefresh);
     document.addEventListener('play', scheduleRefresh, true);

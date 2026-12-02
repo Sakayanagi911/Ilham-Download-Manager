@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$APP_DIR"
-VERSION="1.0.1"
+VERSION="1.0.2"
 ARCH="$(uname -m)"
 
 echo "============================================"
@@ -43,6 +43,9 @@ fi
 cp -r "$APP_DIR/browser-extension" dist/IlhamDownloadManager/browser-extension
 cp "$APP_DIR/README_INSTALL.txt" dist/IlhamDownloadManager/README.txt
 cp "$APP_DIR/app_icon.png" dist/IlhamDownloadManager/app_icon.png
+cp "$APP_DIR/app_logo.png" dist/IlhamDownloadManager/app_logo.png
+cp "$APP_DIR/app_mascot.png" dist/IlhamDownloadManager/app_mascot.png
+cp "$APP_DIR/mascot_badge.png" dist/IlhamDownloadManager/mascot_badge.png
 
 echo "[5/5] Creating shareable packages in installer_output/..."
 rm -rf installer_output

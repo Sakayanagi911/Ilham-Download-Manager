@@ -1,61 +1,34 @@
 """
-Generate simple PNG icons for the browser extension.
-Creates colored download arrow icons at 16x16, 48x48, and 128x128.
+Generate crisp PNG icons for the browser extension matching the luxury brand emblem.
+Creates icon16.png, icon48.png, and icon128.png inside browser-extension/icons/.
 """
 
-try:
-    from PIL import Image, ImageDraw
-except ImportError:
-    import subprocess, sys
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "Pillow"])
-    from PIL import Image, ImageDraw
-
 import os
+import sys
 
-ICON_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "browser-extension", "icons")
-os.makedirs(ICON_DIR, exist_ok=True)
+try:
+    from PIL import Image
+except ImportError:
+    import subprocess
+    subprocess.check_call([sys.executable, "-m", "pip", "install", "Pillow"])
+    from PIL import Image
 
-SIZES = [16, 48, 128]
+from generate_ico import draw_luxury_emblem
 
-for size in SIZES:
-    img = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
 
-    # Background circle
-    margin = max(1, size // 16)
-    draw.ellipse(
-        [margin, margin, size - margin - 1, size - margin - 1],
-        fill=(33, 150, 243, 255)  # Blue
-    )
+def generate_extension_icons():
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    icon_dir = os.path.join(base_dir, "browser-extension", "icons")
+    os.makedirs(icon_dir, exist_ok=True)
 
-    # Down arrow
-    cx, cy = size // 2, size // 2
-    s = size // 4  # half-size of arrow
+    for size in (16, 48, 128):
+        img = draw_luxury_emblem(size)
+        filepath = os.path.join(icon_dir, f"icon{size}.png")
+        img.save(filepath, format="PNG")
+        print(f"  Created {filepath}")
 
-    # Arrow shaft
-    shaft_w = max(1, size // 8)
-    draw.rectangle(
-        [cx - shaft_w, cy - s, cx + shaft_w, cy + s // 2],
-        fill=(255, 255, 255, 255)
-    )
+    print("  All luxury extension icons generated!")
 
-    # Arrow head (triangle)
-    draw.polygon([
-        (cx - s, cy),
-        (cx + s, cy),
-        (cx, cy + s)
-    ], fill=(255, 255, 255, 255))
 
-    # Bottom bar
-    bar_h = max(1, size // 10)
-    draw.rectangle(
-        [cx - s, cy + s + max(1, size // 16),
-         cx + s, cy + s + max(1, size // 16) + bar_h],
-        fill=(255, 255, 255, 255)
-    )
-
-    filepath = os.path.join(ICON_DIR, f"icon{size}.png")
-    img.save(filepath)
-    print(f"  Created {filepath}")
-
-print("  All icons generated!")
+if __name__ == "__main__":
+    generate_extension_icons()

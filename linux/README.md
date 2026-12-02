@@ -1,56 +1,48 @@
-# ⬇️ Ilham Download Manager v1.0.1 (Linux Edition)
+# ⬇️ Ilham Download Manager `v1.0.2` — Linux Edition
 
-**Download manager serbaguna untuk Linux — fitur dan tampilan identik dengan [versi Windows](../windows/README.md), terintegrasi penuh dengan Chrome, Chromium, Brave, Edge, & Firefox.**
+**Versatile desktop download manager for Linux — feature-identical to the [Windows Edition](../windows/README.md), fully integrated with Chrome, Chromium, Brave, Edge, and Firefox.**
 
-[![Version](https://img.shields.io/badge/Version-1.0.1-2563EB?style=flat-square)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/tag/v1.0.1)
+[![Version](https://img.shields.io/badge/Version-1.0.2-2563EB?style=flat-square)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/tag/v1.0.2)
 [![Platform](https://img.shields.io/badge/Platform-Linux%20x86__64-FCC624?style=flat-square&logo=linux&logoColor=black)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![Release](https://img.shields.io/github/v/release/Sakayanagi911/Ilham-Download-Manager?style=flat-square&color=10B981)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)
 
-Aplikasi downloader desktop ala IDM berbasis **CustomTkinter + Flask + yt-dlp + FFmpeg** dengan 3 komponen terpadu dalam satu aplikasi:
+An IDM-style desktop downloader built with **CustomTkinter + Flask + yt-dlp + FFmpeg**, combining three integrated components:
 
-1. 🖥️ **Desktop GUI App** — Antarmuka modern (*Light/Dark mode*, animasi halus, efek suara WAV via `pw-play`/`paplay`/`aplay`) dengan jendela konfirmasi & progres ala IDM
-2. 🌐 **Browser Extension (Manifest V3)** — Mendeteksi video player secara otomatis di berbagai situs, klik kanan **Download with Ilham Download Manager**, dan opsi pengalihan unduhan browser (*Save As* / klik download)
-3. ⚙️ **Integrated Backend Server (Port 5000)** — Berjalan otomatis dengan dukungan **System Tray** (`AppIndicator`/`GTK`), **Single-Instance Lock** (`fcntl.flock`), dan endpoint `/wakeup`
-
----
-
-## ✨ Fitur Utama
-
-- **Download Video hingga 4K / 2K / 1080p (H.264 + AAC)** — Otomatis memprioritaskan format MP4 H.264/AAC agar kompatibel di semua pemutar media
-- **Dukungan Media Universal:**
-  - **Video:** MP4 (H.264), MP4 (Auto), MKV (H.264), MKV (Auto), WEBM, atau ekstrak Audio (MP3/M4A/WAV)
-  - **Gambar:** PNG, JPG, WEBP, BMP, ICO, GIF (konversi otomatis via Pillow)
-  - **Audio:** MP3, M4A, WAV, FLAC, OGG (konversi via FFmpeg)
-  - **Dokumen, Arsip & File Lain:** PDF, ZIP, RAR, 7Z, DEB, AppImage, APK, dll. lewat HTTP Range streaming
-- **Pause / Resume & Retry** — Progres `.part` tersimpan aman jika dijeda atau koneksi terputus
-- **Auto-Sync Cookies Browser** — Mendukung video membership YouTube & konten login tanpa export cookies manual
-- **Integrasi Desktop Linux Penuh:**
-  - Shortcut `.desktop` di menu aplikasi + ikon PNG (`256x256`)
-  - Buka file & sorot file di file manager (`xdg-open` & `org.freedesktop.FileManager1` DBus)
-  - Penyimpanan data standar XDG (`~/.local/share/IlhamDownloadManager/`)
-  - Deteksi browser native, Snap, dan Flatpak (`xdg-settings`)
+1. 🖥️ **Desktop GUI App** — Luxury Obsidian & Pearl interface (*Light / Dark / System mode*, custom anime chibi mascot, Settings dialog, Queue & History tabs, and non-blocking WAV sound effects via `pw-play`/`paplay`/`aplay`)
+2. 🌐 **Browser Extension (Manifest V3)** — Floating draggable **Download with Ilham Download Manager** button on YouTube and universal video sites, right-click context menu download for any link/media, and optional browser download interception
+3. ⚙️ **Integrated Backend Server (Port 5000)** — Runs automatically inside the GUI process with **System Tray** support (`AppIndicator` / `GTK`), single-instance locking (`fcntl.flock`), and `/wakeup` support
 
 ---
 
-## 📦 Download & Instalasi Cepat (Pengguna Linux)
+## ✨ What's New in `v1.0.2` (Linux)
 
-Unduh paket siap pakai dari halaman **[Releases Terbaru (v1.0.1)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)**:
+- **Settings Menu & Multi-Language Support (English Default):** Full English default across the app and browser extension, with instant switching to **Bahasa Indonesia**, **日本語**, or **Español**, plus Light/Dark/System themes, default folder/quality/format/browser cookies, tray minimize toggle, sound effects toggle, history saving toggle, IDM prompt toggle, and XDG autostart (`~/.config/autostart/ilham-download-manager.desktop`).
+- **Persistent Download History Tab:** Searchable & filterable download history (`history.json`) with *Open File* (`xdg-open`), *Reveal in File Manager* (`org.freedesktop.FileManager1` DBus), *Redownload Again*, *Copy URL*, single delete, and bulk clear.
+- **Draggable Floating Browser Button:** Press and hold on the extension's floating download button to drag it anywhere in the viewport.
+- **Fixed Stuck `Waiting for save location` Items:** Unconfirmed prompts no longer survive restarts and can be dismissed directly with `[✕]` or `Clear` in the extension popup.
+- **Luxury UI & Custom Chibi Mascot:** New HiDPI sapphire-gold icons, `DejaVu Sans` clean typography, 2×2 utility buttons grid, and custom anime chibi mascot illustrations.
 
-### Opsi 1: Paket `.deb` (Ubuntu / Debian / Linux Mint / Pop!_OS)
+---
+
+## 📦 Download & Quick Installation (Linux Users)
+
+Download pre-built Linux packages from the **[Latest GitHub Release (`v1.0.2`)](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/latest)**:
+
+### Option 1: Debian / Ubuntu `.deb` Package (Ubuntu / Debian / Linux Mint / Pop!_OS)
 ```bash
-sudo apt install ./ilham-download-manager_1.0.1_amd64.deb
+sudo apt install ./ilham-download-manager_1.0.2_amd64.deb
 ```
-*(Otomatis membuat shortcut **Ilham Download Manager** di menu aplikasi dan menginstal dependensi sistem seperti `ffmpeg`.)*
+*(Automatically creates the **Ilham Download Manager** application menu shortcut and installs system dependencies including `ffmpeg`.)*
 
-### Opsi 2: `AppImage` (Semua Distro: Fedora, Arch, Ubuntu, Mint, openSUSE)
+### Option 2: Portable `AppImage` (Fedora, Arch, Ubuntu, Mint, openSUSE, etc.)
 ```bash
-chmod +x IlhamDownloadManager-1.0.1-x86_64.AppImage
-./IlhamDownloadManager-1.0.1-x86_64.AppImage
+chmod +x IlhamDownloadManager-1.0.2-x86_64.AppImage
+./IlhamDownloadManager-1.0.2-x86_64.AppImage
 ```
-*(Portabel dalam 1 file dan sudah membawa **FFmpeg GPL Shared 8.1** bawaan!)*
+*(Single portable executable with **FFmpeg GPL Shared 8.1** bundled inside.)*
 
-### Opsi 3: Auto-Installer dari Source (`install.sh`)
+### Option 3: Source Auto-Installer (`install.sh`)
 ```bash
 git clone https://github.com/Sakayanagi911/Ilham-Download-Manager.git
 cd Ilham-Download-Manager/linux
@@ -58,71 +50,75 @@ chmod +x install.sh start.sh
 ./install.sh
 ./start.sh
 ```
-Script `install.sh` otomatis memeriksa dependensi distro (`python3-tk`, `ffmpeg`, `xdg-utils`, `python3-gi`, `gir1.2-ayatanaappindicator3-0.1`), membuat `.venv --system-site-packages` (aman di Ubuntu 24.04+ / Debian 12+ PEP 668), membuat ikon PNG, dan memasang shortcut `.desktop`.
+The `install.sh` script automatically checks and installs required OS packages (`python3-tk`, `ffmpeg`, `xdg-utils`, `python3-gi`, `gir1.2-ayatanaappindicator3-0.1`), creates a `--system-site-packages` virtual environment (compatible with Ubuntu 24.04+ / Debian 12+ PEP 668), generates PNG icons, and installs the `.desktop` menu entry.
 
-### Pasang Browser Extension (Chrome / Chromium / Brave / Edge)
-1. Buka `chrome://extensions` (`brave://extensions`, `edge://extensions`, atau `chromium://extensions`)
-2. Aktifkan **Developer mode** (pojok kanan atas)
-3. Klik **Load unpacked** lalu pilih folder `browser-extension/` *(juga tersedia di `/opt/ilham-download-manager/browser-extension` pada paket `.deb`, atau klik kanan ikon System Tray → **Buka Folder Extension**)*
+### Install the Browser Extension (Chrome / Chromium / Brave / Edge)
+1. Open `chrome://extensions`, `brave://extensions`, `edge://extensions`, or `chromium://extensions`
+2. Enable **Developer mode** (top-right toggle)
+3. Click **Load unpacked** and choose `browser-extension/` *(located in `/opt/ilham-download-manager/browser-extension` for `.deb` installs, or accessible anytime via System Tray → **Open Extension Folder**)*
 
 ---
 
-## 🛠️ Build Ulang Paket Linux dari Source
+## 🛠️ Rebuild Linux Packages from Source
 
 ```bash
 chmod +x build_linux.sh build_deb.sh
 ./build_linux.sh
 ```
 
-Output bersih di `installer_output/`:
-- `ilham-download-manager_1.0.1_amd64.deb`
-- `IlhamDownloadManager_v1.0.1_Linux_x86_64.tar.gz`
-- `IlhamDownloadManager-1.0.1-x86_64.AppImage` *(jika `appimagetool` tersedia)*
+Clean outputs generated in `installer_output/`:
+- `ilham-download-manager_1.0.2_amd64.deb`
+- `IlhamDownloadManager_v1.0.2_Linux_x86_64.tar.gz`
+- `IlhamDownloadManager-1.0.2-x86_64.AppImage` *(when `appimagetool` is installed)*
 - `browser-extension/` & `README.txt`
 
 ---
 
-## 📁 Struktur Folder (`linux/`)
+## 📁 Directory Layout (`linux/`)
 
 ```text
 linux/
-├── app.py                     # 🖥️ Desktop GUI + Linux Tray + fcntl Lock + Server Port 5000
-├── idm_window.py              # 🪟 Jendela Save Location & Live Progress ala IDM
-├── server.py                  # ⚙️ Flask backend server (Port 5000)
-├── downloader_core.py         # 🧠 Core downloader (yt-dlp, direct HTTP, Linux browsers, FFmpeg)
-├── app_paths.py               # 📂 Helper XDG paths, xdg-open/DBus reveal, & PNG window icon
-├── ui_effects.py              # 🎨 Tema Light/Dark, animasi, & SoundFX (pw-play/paplay/aplay)
-├── generate_icons.py          # 🎯 Generator app_icon.png (256px) & ikon extension PNG
-├── install.sh                 # 🔧 Auto-installer distro Linux + .venv + shortcut .desktop
-├── start.sh                   # ▶️ Launcher aplikasi
-├── build_linux.spec           # 🛠️ Konfigurasi PyInstaller Linux
-├── build_linux.sh             # 🏗️ Builder bundle portabel, .deb, & AppImage
-├── build_deb.sh               # 📦 Packager paket Debian/Ubuntu (.deb)
-├── requirements.txt           # 📋 Daftar library Python
-├── README_INSTALL.txt         # 📖 Panduan pengguna akhir
-├── app_icon.png               # 🖼️ Ikon aplikasi PNG (256x256)
-└── browser-extension/         # 🌐 Extension Chrome / Brave / Edge / Chromium (Manifest V3)
+├── app.py                     # 🖥️ Desktop GUI + Linux Tray + fcntl Lock + Port 5000 Server
+├── idm_window.py              # 🪟 IDM-style Save Location & Live Progress Window
+├── settings_window.py         # ⚙ Settings Dialog (Language, Theme, Defaults, XDG Autostart)
+├── i18n.py                    # 🌐 English / Indonesian / Japanese / Spanish Localization
+├── server.py                  # ⚙️ Integrated Flask Backend Server (Port 5000)
+├── downloader_core.py         # 🧠 Core Downloader (yt-dlp, Direct HTTP, Linux Browsers, FFmpeg)
+├── app_paths.py               # 📂 XDG Paths, xdg-open/DBus Reveal, & Autostart Helpers
+├── ui_effects.py              # 🎨 Obsidian & Pearl Theme, Mascot Loader, & Linux Audio Chimes
+├── generate_icons.py          # 🎯 HiDPI PNG Icon Generator (app_icon.png, app_logo.png, Extension)
+├── install.sh                 # 🔧 Linux Auto-Installer (.venv + .desktop Shortcut)
+├── start.sh                   # ▶️ Launcher Script
+├── build_linux.spec           # 🛠️ PyInstaller Spec
+├── build_linux.sh             # 🏗️ Bundle, .deb, & AppImage Builder
+├── build_deb.sh               # 📦 Debian Package Builder
+├── requirements.txt           # 📋 Python Dependencies
+├── README_INSTALL.txt         # 📖 End-User Guide
+├── app_icon.png / app_logo.png / app_mascot.png / mascot_badge.png
+└── browser-extension/         # 🌐 Chromium-Based Browser Extension (Manifest V3)
 ```
 
 ---
 
-## 🛠️ API Endpoints (`127.0.0.1:5000`)
+## 🛠️ Local API Endpoints (`127.0.0.1:5000`)
 
-| Method | Endpoint | Deskripsi |
-|--------|----------|-----------|
-| `GET` | `/` | Halaman status backend server |
-| `GET` | `/health` | Health check, status sync cookies, & ketersediaan FFmpeg |
-| `GET/POST` | `/wakeup` | Memunculkan kembali jendela aplikasi dari System Tray |
-| `POST` | `/sync-cookies` | Sinkronisasi cookies dari browser extension |
-| `POST` | `/download` | Memulai atau membuka dialog IDM untuk unduhan baru |
-| `POST` | `/pause/<id>` | Menjeda unduhan (menyimpan progres `.part`) |
-| `POST` | `/resume/<id>` | Melanjutkan unduhan dari status `paused` / `error` / `cancelled` |
-| `POST` | `/cancel/<id>` | Membatalkan unduhan |
-| `POST/DELETE` | `/remove/<id>` | Menghapus item dari daftar antrean |
-| `GET` | `/status` | Status seluruh unduhan |
-| `GET` | `/status/<id>` | Status unduhan tertentu |
-| `GET` | `/settings` | Membaca konfigurasi default aplikasi |
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/` | Backend server status page |
+| `GET` | `/health` | Health check, language, sound status, cookie sync count, & FFmpeg readiness |
+| `GET/POST` | `/wakeup` | Restore desktop GUI window from tray |
+| `POST` | `/sync-cookies` | Sync cookies from browser extension |
+| `POST` | `/download` | Start download or open IDM confirmation dialog |
+| `POST` | `/pause/<id>` | Pause an active download (keeps `.part` progress) |
+| `POST` | `/resume/<id>` | Resume a paused, errored, or cancelled download |
+| `POST` | `/cancel/<id>` | Cancel an active download |
+| `POST/DELETE` | `/remove/<id>` | Remove/dismiss a queue item (including `awaiting_confirm`) |
+| `POST` | `/clear-completed` | Clear finished, cancelled, and stale items from extension popup |
+| `GET` | `/status` | List all queue downloads |
+| `GET` | `/status/<id>` | Get status of a specific download |
+| `GET/POST` | `/settings` | Read or update application default settings |
+| `GET/DELETE` | `/history` | Read or clear persistent download history (`history.json`) |
 
 ---
 
-*Made with ❤️ by [Sakayanagi911](https://github.com/Sakayanagi911) — Linux Edition (`v1.0.1`) • Tersedia juga untuk [Windows](https://github.com/Sakayanagi911/Ilham-Download-Manager)*
+*Made with ❤️ by [Sakayanagi911](https://github.com/Sakayanagi911) — Linux Edition (`v1.0.2`) • Also available for [Windows](https://github.com/Sakayanagi911/Ilham-Download-Manager)*

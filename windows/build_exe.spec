@@ -24,6 +24,9 @@ a = Analysis(
         + ytdlp_datas
         + [
             (os.path.join(PROJ, "app_icon.ico"), "."),
+            (os.path.join(PROJ, "app_logo.png"), "."),
+            (os.path.join(PROJ, "app_mascot.png"), "."),
+            (os.path.join(PROJ, "mascot_badge.png"), "."),
         ]
     ),
     hiddenimports=[

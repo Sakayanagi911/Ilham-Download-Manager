@@ -31,17 +31,18 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  background: linear-gradient(135deg, #2563EB, #10B981);
+  background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 62%, #047857 100%);
   color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  border: 1px solid rgba(251, 191, 36, 0.45);
   padding: 10px 16px;
   border-radius: 24px;
-  cursor: pointer;
+  cursor: grab;
   font-size: 13px;
   font-weight: 600;
-  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.35);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.42);
   transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s ease, filter 0.2s ease;
   user-select: none;
+  touch-action: none;
 }
 
 .idm-btn-main::after {
@@ -51,19 +52,37 @@
   left: 0;
   width: 45%;
   height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.32), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
   animation: idmShineSweep 3.8s ease-in-out infinite;
   pointer-events: none;
 }
 
 .idm-btn-main:hover {
-  transform: translateY(-2px) scale(1.04);
-  box-shadow: 0 10px 28px rgba(37, 99, 235, 0.45);
-  filter: brightness(1.06);
+  transform: translateY(-2px) scale(1.03);
+  box-shadow: 0 12px 30px rgba(30, 58, 138, 0.48);
+  filter: brightness(1.07);
 }
 
 .idm-btn-main:active {
-  transform: scale(0.96);
+  transform: scale(0.97);
+}
+
+#idm-download-btn.idm-dragging .idm-btn-main,
+.idm-player-btn.idm-dragging {
+  cursor: grabbing !important;
+  transition: none !important;
+  opacity: 0.96;
+  transform: scale(1.03);
+  box-shadow: 0 14px 34px rgba(15, 23, 42, 0.52);
+}
+
+.idm-drag-grip {
+  font-size: 11px;
+  letter-spacing: -1px;
+  opacity: 0.72;
+  color: #FDE68A;
+  flex-shrink: 0;
+  line-height: 1;
 }
 
 .idm-btn-text {
@@ -102,7 +121,8 @@
   justify-content: space-between;
   align-items: center;
   padding: 13px 16px;
-  background: linear-gradient(135deg, #1D4ED8, #2563EB);
+  background: linear-gradient(135deg, #0B1120 0%, #172554 70%, #1E3A8A 100%);
+  border-bottom: 2px solid #D97706;
   color: #ffffff;
   font-size: 13px;
   font-weight: 700;
@@ -305,8 +325,8 @@
   gap: 8px;
   padding: 8px 14px;
   border-radius: 22px;
-  border: 1px solid rgba(255, 255, 255, 0.4);
-  background: linear-gradient(135deg, rgba(37, 99, 235, 0.94), rgba(16, 185, 129, 0.94));
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.94) 0%, rgba(30, 58, 138, 0.94) 62%, rgba(4, 120, 87, 0.94) 100%);
   backdrop-filter: blur(8px);
   color: #ffffff;
   font-family: 'Segoe UI', Roboto, Arial, sans-serif;
@@ -317,12 +337,13 @@
   max-width: calc(100vw - 16px);
   overflow: hidden;
   text-overflow: ellipsis;
-  cursor: pointer;
-  box-shadow: 0 6px 20px rgba(37, 99, 235, 0.35);
-  opacity: 0.92;
+  cursor: grab;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.42);
+  opacity: 0.93;
   animation: idmPlayerEntrance 0.28s cubic-bezier(0.16, 1, 0.3, 1);
   transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s ease, box-shadow 0.2s ease;
   user-select: none;
+  touch-action: none;
   box-sizing: border-box;
 }
 

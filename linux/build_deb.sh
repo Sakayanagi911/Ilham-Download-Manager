@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$APP_DIR"
-VERSION="1.0.1"
+VERSION="1.0.2"
 ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 PKG_ROOT="$APP_DIR/build_deb"
 OUT_DIR="$APP_DIR/installer_output"
@@ -39,7 +39,7 @@ Version=1.0
 Type=Application
 Name=Ilham Download Manager
 GenericName=Download Manager
-Comment=Universal Media & Video Downloader (v1.0.1)
+Comment=Universal Media & Video Downloader (v1.0.2)
 Exec=/opt/ilham-download-manager/IlhamDownloadManager
 Icon=ilham-download-manager
 Terminal=false

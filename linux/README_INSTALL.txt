@@ -1,56 +1,59 @@
 ================================================================
-  ILHAM DOWNLOAD MANAGER v1.0.1 (LINUX) - PANDUAN PEMAKAIAN
+  ILHAM DOWNLOAD MANAGER v1.0.2 (LINUX) - INSTALLATION & GUIDE
 ================================================================
 
-Aplikasi download manager serbaguna untuk Linux (Video YouTube/
-sosmed hingga 4K H.264, Audio, Gambar, PDF, ZIP, dan file lainnya).
-Sudah terintegrasi dengan Backend Server (Port 5000).
+Universal desktop download manager for Linux (YouTube/social
+videos up to 4K H.264, Audio, Images, PDF, ZIP, and any file).
+Includes an integrated local backend server (Port 5000).
 
 
 ----------------------------------------------------------------
-1. CARA INSTALASI DI LINUX
+1. INSTALLING ON LINUX
 ----------------------------------------------------------------
-Opsi A — Paket .deb (Ubuntu / Debian / Linux Mint):
-  sudo apt install ./ilham-download-manager_1.0.1_amd64.deb
+Option A — Debian / Ubuntu Package (.deb):
+  sudo apt install ./ilham-download-manager_1.0.2_amd64.deb
 
-Opsi B — AppImage (Hampir Semua Distro Linux):
-  chmod +x IlhamDownloadManager-1.0.1-x86_64.AppImage
-  ./IlhamDownloadManager-1.0.1-x86_64.AppImage
+Option B — Portable AppImage (Most Linux Distros):
+  chmod +x IlhamDownloadManager-1.0.2-x86_64.AppImage
+  ./IlhamDownloadManager-1.0.2-x86_64.AppImage
 
-Opsi C — Source Code / Script Otomatis:
+Option C — Auto-Installer from Source:
   chmod +x install.sh start.sh
   ./install.sh
   ./start.sh
 
 
 ----------------------------------------------------------------
-2. CARA PASANG BROWSER EXTENSION (CHROME / BRAVE / EDGE)
+2. INSTALLING THE BROWSER EXTENSION (CHROME / BRAVE / EDGE)
 ----------------------------------------------------------------
-1. Buka browser Anda, lalu masuk ke halaman Extensions:
-   - Google Chrome : ketik  chrome://extensions   di address bar
-   - Brave Browser : ketik  brave://extensions    di address bar
-   - Microsoft Edge: ketik  edge://extensions     di address bar
-   - Chromium      : ketik  chromium://extensions di address bar
-2. Aktifkan toggle "Developer mode" / "Mode pengembang".
-3. Klik tombol "Load unpacked" / "Muat yang belum dibuka paketnya".
-4. Pilih folder "browser-extension" yang ada di folder installer
-   atau di folder aplikasi (klik kanan ikon System Tray ->
-   "Buka Folder Extension", atau di /opt/ilham-download-manager/browser-extension).
+1. Open your browser's Extensions page:
+   - Google Chrome :  chrome://extensions
+   - Brave Browser :  brave://extensions
+   - Microsoft Edge:  edge://extensions
+   - Chromium      :  chromium://extensions
+2. Enable "Developer mode" (top-right toggle).
+3. Click "Load unpacked" and choose the "browser-extension" folder
+   from your package or right-click the System Tray icon ->
+   "Open Extension Folder" (or /opt/ilham-download-manager/browser-extension).
+4. Pin the Ilham Download Manager icon in your browser toolbar.
 
 
 ----------------------------------------------------------------
-3. CARA PENGGUNAAN & CATATAN LINUX
+3. WHAT'S NEW & USAGE NOTES (v1.0.2)
 ----------------------------------------------------------------
-- Dari Browser: klik tombol "Download with Ilham Download Manager" di
-  player video, klik kanan media/link, atau aktifkan "Alihkan semua
-  unduhan ke Ilham DM" di popup ekstensi.
-- Dari Desktop App: tempel URL ke kolom tautan, pilih kualitas/format,
-  lalu klik Download.
-- Lokasi Data & Pengaturan:
-  ~/.local/share/IlhamDownloadManager/ (settings, queue, cookies, lock)
-- System Tray:
-  Menutup jendela utama akan memperkecil aplikasi ke System Tray bila
-  AppIndicator didukung desktop environment Anda (Ubuntu/KDE/XFCE).
-- Efek Suara UI:
-  Memakai PipeWire (pw-play), PulseAudio (paplay), ALSA (aplay), atau
-  FFplay secara otomatis di latar belakang.
+- Language & Settings: Defaults to English; open Settings to switch
+  to Bahasa Indonesia, Japanese, or Spanish, adjust theme
+  (Light/Dark/System), sound effects, history logging, tray close
+  behavior, and Linux autostart (~/.config/autostart/).
+- Download History: Browse completed downloads in the History tab
+  with live search, category filter, Open File, Reveal in Folder,
+  Redownload Again, and Clear History.
+- Draggable Popup Button: Press and hold on the floating browser
+  download button to drag it away from player controls.
+- Dismiss Pending Prompts: Unconfirmed "Waiting for save location"
+  entries can be removed with [x] or Clear in the extension popup.
+- Data & Config Directory:
+  ~/.local/share/IlhamDownloadManager/ (settings, history, queue, cookies)
+- System Tray & Sound:
+  Uses AppIndicator/GTK tray support and non-blocking PipeWire
+  (pw-play), PulseAudio (paplay), ALSA (aplay), or FFplay chimes.

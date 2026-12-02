@@ -1,89 +1,80 @@
 ================================================================
-  ILHAM DOWNLOAD MANAGER v1.0.1 - PANDUAN INSTALASI & PEMAKAIAN
+  ILHAM DOWNLOAD MANAGER v1.0.2 - INSTALLATION & QUICK GUIDE
 ================================================================
 
-Aplikasi download manager serbaguna untuk Windows (Video YouTube/
-sosmed hingga 4K H.264, Audio, Gambar, PDF, ZIP, dan file lainnya).
-Sudah terintegrasi dengan Backend Server (Port 5000) & FFmpeg bawaan.
-Tidak perlu install Python, terminal, atau setting manual!
+Versatile desktop download manager for Windows (YouTube/social
+videos up to 4K H.264, Audio, Images, PDF, ZIP, and any file).
+Includes an integrated local backend server (Port 5000) and
+bundled FFmpeg — no Python, terminal, or manual setup needed.
 
 
 ----------------------------------------------------------------
-1. CARA INSTALASI APLIKASI (WINDOWS)
+1. INSTALLING ON WINDOWS
 ----------------------------------------------------------------
-1. Klik 2 kali file:
-     IlhamDownloadManager_Setup_1.0.1.exe
-2. Ikuti langkah instalasi hingga selesai (Next -> Install -> Finish).
-3. Aplikasi akan otomatis terbuka dan siap digunakan.
-
-
-----------------------------------------------------------------
-2. CARA PASANG BROWSER EXTENSION (CHROME / BRAVE / EDGE)
-----------------------------------------------------------------
-Agar tombol download otomatis muncul di browser dan semua unduhan
-bisa dialihkan langsung ke Ilham Download Manager:
-
-1. Buka browser Anda, lalu masuk ke halaman Extensions:
-   - Google Chrome : ketik  chrome://extensions   di address bar
-   - Brave Browser : ketik  brave://extensions    di address bar
-   - Microsoft Edge: ketik  edge://extensions     di address bar
-2. Aktifkan toggle "Developer mode" / "Mode pengembang"
-   (di pojok kanan atas).
-3. Klik tombol "Load unpacked" / "Muat yang belum dibuka paketnya".
-4. Pilih folder "browser-extension" yang ada di:
-   - Folder installer ini (sebelum/sesudah install), ATAU
-   - Folder instalasi aplikasi (bisa dibuka cepat lewat Start Menu ->
-     "Folder Browser Extension", atau klik kanan ikon aplikasi di
-     System Tray pojok kanan bawah -> "Buka Folder Extension").
-5. Disarankan PIN ikon extension Ilham Download Manager di toolbar
-   browser agar mudah diakses.
+1. Double-click:
+     IlhamDownloadManager_Setup_1.0.2.exe
+2. Follow the setup wizard to completion (Next -> Install -> Finish).
+3. Launch the app from the Desktop shortcut or Start Menu.
+   If upgrading from v1.0.0 / v1.0.1, quit the older tray app
+   first via System Tray -> Quit before installing.
 
 
 ----------------------------------------------------------------
-3. CARA PENGGUNAAN
+2. INSTALLING THE BROWSER EXTENSION (CHROME / BRAVE / EDGE)
 ----------------------------------------------------------------
-A. Dari Browser (Otomatis & Praktis):
-   - Buka YouTube atau situs video lain -> tombol melayang
-     "Download with Ilham Download Manager" akan muncul di player.
-   - Klik ikon extension di toolbar -> atur opsi:
-     * Aktifkan "Alihkan semua unduhan ke Ilham DM" untuk menangkap
-       klik tombol Download / Save As langsung dari browser.
-     * Klik kanan pada gambar/audio/dokumen/tautan -> pilih
-       "Download with Ilham Download Manager".
-   - Jendela konfirmasi (pilih lokasi simpan, nama file, kualitas,
-     dan format) akan muncul secara otomatis.
-
-B. Dari Aplikasi Desktop:
-   - Tempel (Paste) URL ke kolom tautan, pilih folder/kualitas/format,
-     lalu klik Download.
-   - Video Membership: Pastikan akun browser sudah login dan extension
-     terpasang. Cookies akan tersinkron otomatis ke aplikasi.
-
-C. System Tray (Tetap Aktif di Background):
-   - Menutup jendela utama (tombol X) akan memperkecil aplikasi ke
-     System Tray (pojok kanan bawah taskbar sebelah jam Windows) agar
-     server tetap siap menerima permintaan dari browser.
-   - Klik ganda ikon tray untuk membuka kembali jendela utama, atau
-     klik kanan -> "Keluar" untuk menutup aplikasi sepenuhnya.
+1. Open your browser's Extensions page:
+   - Google Chrome :  chrome://extensions
+   - Brave Browser :  brave://extensions
+   - Microsoft Edge:  edge://extensions
+2. Turn ON "Developer mode" (top-right toggle).
+3. Click "Load unpacked" and choose the "browser-extension" folder from:
+   - The installer folder, OR
+   - The installation folder (shortcut in Start Menu -> "Browser Extension Folder",
+     or right-click the app icon in the System Tray -> "Open Extension Folder").
+4. Pin the Ilham Download Manager icon in your browser toolbar.
 
 
 ----------------------------------------------------------------
-4. ISI FOLDER DISTRIBUSI (SIAP KIRIM KE TEMAN)
+3. KEY FEATURES (v1.0.2)
 ----------------------------------------------------------------
-- IlhamDownloadManager_Setup_1.0.1.exe : Installer utama Windows
-- browser-extension/                   : Extension untuk Chrome/Brave/Edge
-- README.txt                           : File panduan ini
+A. Browser Integration:
+   - Floating "Download with Ilham Download Manager" button appears on
+     YouTube and universal HTML5 video players.
+   - Press and hold with the mouse to drag & reposition the floating
+     download button anywhere on the page so it never blocks video controls.
+   - Dismiss pending "Waiting for save location" items directly with [x]
+     or use the Clear button in the extension popup.
+
+B. Desktop App:
+   - Default English interface, switchable anytime in Settings to
+     Bahasa Indonesia, Japanese, or Spanish.
+   - Settings Menu: configure language, Light/Dark/System theme,
+     default download folder, quality/format/cookie source, system tray
+     behavior, sound effects, history logging, IDM prompt toggle, and
+     Windows auto-start.
+   - Download History tab: browse completed downloads with live search,
+     category filter, Open File, Reveal in Folder, Redownload, and Delete.
+
+C. System Tray:
+   - Clicking [x] minimizes to the System Tray (when enabled in Settings)
+     so Port 5000 stays ready for browser requests.
+   - Double-click the tray icon to restore the window, or right-click -> Quit.
 
 
 ----------------------------------------------------------------
-5. TROUBLESHOOTING SINGKAT
+4. DISTRIBUTION CONTENTS
 ----------------------------------------------------------------
-- Extension bertuliskan "Server offline":
-  Pastikan Ilham Download Manager sudah berjalan (cek ikon biru di
-  System Tray pojok kanan bawah Windows).
-- Gagal menggabungkan video 1080p/4K:
-  Aplikasi sudah membawa FFmpeg di folder "bin\". Jangan hapus folder
-  "bin\" di dalam folder instalasi.
-- Uninstall aplikasi:
-  Buka Start Menu -> Ilham Download Manager -> Uninstall, atau melalui
-  Windows Settings -> Apps -> Installed Apps.
+- IlhamDownloadManager_Setup_1.0.2.exe : Windows Installer
+- browser-extension/                   : Extension for Chrome/Brave/Edge
+- README.txt                           : This guide
+
+
+----------------------------------------------------------------
+5. TROUBLESHOOTING
+----------------------------------------------------------------
+- Extension shows "Server offline":
+  Make sure Ilham Download Manager is running (check System Tray).
+- Failed to merge 1080p/4K video:
+  Keep the bundled "bin\" folder inside the installation directory.
+- Uninstall:
+  Use Start Menu -> Ilham Download Manager -> Uninstall, or Windows Settings -> Apps.

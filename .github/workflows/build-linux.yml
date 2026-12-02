@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Target GitHub Release tag (e.g. v1.0.1)"
+        description: "Target GitHub Release tag (e.g. v1.0.2)"
         required: false
-        default: "v1.0.1"
+        default: "v1.0.2"
   push:
     tags:
       - "v*"
@@ -67,7 +67,7 @@ jobs:
       - name: Verify built packages & headless runtime smoke test
         run: |
           ls -lh installer_output/
-          dpkg-deb --info installer_output/ilham-download-manager_1.0.1_amd64.deb
+          dpkg-deb --info installer_output/ilham-download-manager_1.0.2_amd64.deb
           xvfb-run -a bash -c '
             ./dist/IlhamDownloadManager/IlhamDownloadManager --tray-on-close &
             PID=$!
@@ -76,7 +76,7 @@ jobs:
               if [ -n "$HEALTH" ]; then
                 echo "HEALTH=$HEALTH"
                 echo "$HEALTH" | grep -q "\"ffmpeg_ready\":true"
-                echo "$HEALTH" | grep -q "\"version\":\"1.0.1\""
+                echo "$HEALTH" | grep -q "\"version\":\"1.0.2\""
                 curl -sf http://127.0.0.1:5000/wakeup
                 echo ""
                 kill $PID || true
@@ -90,10 +90,10 @@ jobs:
 
       - name: Create combined Linux release bundle ZIP
         run: |
-          (cd installer_output && zip -rq IlhamDownloadManager_v1.0.1_Linux_Bundle.zip \
-            ilham-download-manager_1.0.1_amd64.deb \
-            IlhamDownloadManager-1.0.1-x86_64.AppImage \
-            IlhamDownloadManager_v1.0.1_Linux_x86_64.tar.gz \
+          (cd installer_output && zip -rq IlhamDownloadManager_v1.0.2_Linux_Bundle.zip \
+            ilham-download-manager_1.0.2_amd64.deb \
+            IlhamDownloadManager-1.0.2-x86_64.AppImage \
+            IlhamDownloadManager_v1.0.2_Linux_x86_64.tar.gz \
             README.txt \
             browser-extension)
           ls -lh installer_output/
@@ -101,7 +101,7 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ilham-download-manager-linux-v1.0.1
+          name: ilham-download-manager-linux-v1.0.2
           path: linux/installer_output/*
 
       - name: Attach Linux packages to GitHub Release (preserving Windows assets)
@@ -114,48 +114,55 @@ jobs:
           elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="v1.0.1"
+            TAG="v1.0.2"
           fi
           python3 - <<'PYEOF'
           import textwrap
-          notes = """## ⬇️ Ilham Download Manager v1.0.1 (Windows & Linux)
+          notes = """## ⬇️ Ilham Download Manager v1.0.2 (Windows & Linux)
 
-          Rilis gabungan **v1.0.1** untuk **Windows** dan **Linux (x86_64 / amd64)** dalam satu halaman rilis. Tidak perlu instalasi Python atau membuka terminal backend terpisah.
+          Unified release **v1.0.2** for **Windows (10/11)** and **Linux (x86_64 / amd64)** — no Python installation or separate terminal required.
 
-          ---
-
-          ### 🪟 Download Versi Windows
-          - **`IlhamDownloadManager_Setup_1.0.1.exe`** (~79.9 MB) — Installer Windows sekali klik *(sudah memuat aplikasi, Port 5000 terintegrasi, **FFmpeg GPL Shared 8.1** bawaan, `README.txt`, dan folder `browser-extension/`)*.
-          - **`IlhamDownloadManager_v1.0.1_Windows.zip`** (~79.5 MB) — Paket arsip berisi installer, panduan, & folder extension.
-
-          ### 🐧 Download Versi Linux (x86_64 / amd64)
-          - **`ilham-download-manager_1.0.1_amd64.deb`** — Installer resmi untuk **Ubuntu / Debian / Linux Mint / Pop!_OS**:
-            ```bash
-            sudo apt install ./ilham-download-manager_1.0.1_amd64.deb
-            ```
-          - **`IlhamDownloadManager-1.0.1-x86_64.AppImage`** — Satu file portabel untuk hampir semua distro Linux (Ubuntu, Fedora, Arch, Manjaro, openSUSE) dengan **FFmpeg GPL Shared 8.1** bawaan:
-            ```bash
-            chmod +x IlhamDownloadManager-1.0.1-x86_64.AppImage
-            ./IlhamDownloadManager-1.0.1-x86_64.AppImage
-            ```
-          - **`IlhamDownloadManager_v1.0.1_Linux_x86_64.tar.gz`** — Arsip portabel siap ekstrak.
-          - **`IlhamDownloadManager_v1.0.1_Linux_Bundle.zip`** — Paket lengkap berisi seluruh installer Linux di atas beserta `README.txt` dan `browser-extension/`.
+          ### ✨ What's New in v1.0.2
+          - **Settings Menu & Multi-Language (Full English Default):** Switch anytime between **English** (default), **Bahasa Indonesia**, **日本語**, and **Español**, plus configure theme (`Light`/`Dark`/`System`), default folder/quality/format/browser cookies, tray minimize behavior, sound effects, auto-history logging, IDM dialog prompts, and OS startup auto-launch.
+          - **Download History Tab:** Persistent download history (`history.json`) with live search, category filter (`All`, `Video`, `Image`, `Audio`, `File`), *Open File*, *Reveal in Folder*, *Redownload Again*, *Copy URL*, and individual/bulk clearing.
+          - **Draggable Browser Floating Button:** Press and hold with the mouse to reposition the *Download with Ilham Download Manager* floating button anywhere on YouTube and universal video players.
+          - **Fixed Stuck `Waiting for save location` Entries:** `awaiting_confirm` prompts no longer persist across restarts and can be dismissed cleanly via `[✕]` or `Clear` in the extension popup, or by closing the IDM prompt.
+          - **Luxury Obsidian & Pearl UI + Chibi Mascot:** New HiDPI sapphire-gold emblem icons, crisp typography, aligned Settings grid, and custom anime chibi mascot illustrations.
 
           ---
 
-          ### 🌐 Cara Pasang Browser Extension (Chrome / Brave / Edge / Chromium)
-          1. Buka `chrome://extensions` (`brave://extensions`, `edge://extensions`, atau `chromium://extensions`).
-          2. Aktifkan **Developer mode** di pojok kanan atas.
-          3. Klik **Load unpacked** lalu pilih folder `browser-extension` (bisa dibuka cepat lewat Start Menu / klik kanan ikon System Tray → **Buka Folder Extension**).
+          ### 🪟 Windows Downloads
+          - **`IlhamDownloadManager_Setup_1.0.2.exe`** — One-click Windows installer (includes integrated Port 5000 server, bundled **FFmpeg GPL Shared 8.1**, `README.txt`, and `browser-extension/`).
+          - **`IlhamDownloadManager_v1.0.2_Windows.zip`** — Archive bundle containing the installer, guide, and browser extension.
+
+          ### 🐧 Linux Downloads (`x86_64` / `amd64`)
+          - **`ilham-download-manager_1.0.2_amd64.deb`** — Native Debian/Ubuntu/Mint/Pop!_OS package:
+            ```bash
+            sudo apt install ./ilham-download-manager_1.0.2_amd64.deb
+            ```
+          - **`IlhamDownloadManager-1.0.2-x86_64.AppImage`** — Single portable AppImage with bundled **FFmpeg GPL Shared 8.1**:
+            ```bash
+            chmod +x IlhamDownloadManager-1.0.2-x86_64.AppImage
+            ./IlhamDownloadManager-1.0.2-x86_64.AppImage
+            ```
+          - **`IlhamDownloadManager_v1.0.2_Linux_x86_64.tar.gz`** — Portable `.tar.gz` archive.
+          - **`IlhamDownloadManager_v1.0.2_Linux_Bundle.zip`** — Complete Linux release bundle (all packages + `README.txt` + `browser-extension/`).
+
+          ---
+
+          ### 🌐 Browser Extension Installation (Chrome / Brave / Edge / Chromium)
+          1. Open `chrome://extensions` (`brave://extensions`, `edge://extensions`, or `chromium://extensions`).
+          2. Enable **Developer mode** (top-right toggle).
+          3. Click **Load unpacked** and select the `browser-extension` folder *(accessible via Start Menu / System Tray -> **Open Extension Folder**, or `/opt/ilham-download-manager/browser-extension` on Debian `.deb`)*.
           """
           with open("/tmp/relnotes.md", "w", encoding="utf-8") as f:
               f.write(textwrap.dedent(notes))
           PYEOF
           ASSETS=(
-            "installer_output/ilham-download-manager_1.0.1_amd64.deb"
-            "installer_output/IlhamDownloadManager-1.0.1-x86_64.AppImage"
-            "installer_output/IlhamDownloadManager_v1.0.1_Linux_x86_64.tar.gz"
-            "installer_output/IlhamDownloadManager_v1.0.1_Linux_Bundle.zip"
+            "installer_output/ilham-download-manager_1.0.2_amd64.deb"
+            "installer_output/IlhamDownloadManager-1.0.2-x86_64.AppImage"
+            "installer_output/IlhamDownloadManager_v1.0.2_Linux_x86_64.tar.gz"
+            "installer_output/IlhamDownloadManager_v1.0.2_Linux_Bundle.zip"
           )
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${ASSETS[@]}" --clobber

@@ -806,13 +806,13 @@ def format_auth_failure_message(
 
     if is_members_error and had_dpapi_error and not had_valid_cookies_file:
         return (
-            "Brave memblokir pembacaan cookies langsung (DPAPI). "
-            "Reload Extension di brave://extensions lalu buka YouTube di Brave atau klik Download dari tombol di halaman YouTube agar cookies tersinkron otomatis!"
+            "Your browser blocked direct cookie decryption (DPAPI). "
+            "Reload the extension in chrome://extensions (or brave://extensions), open the page, or click Download via the extension button so cookies sync automatically."
         )
     if is_members_error and had_valid_cookies_file:
         return (
-            "Akses membership ditolak YouTube meski cookies.txt ada. "
-            "Pastikan tab YouTube di Brave sedang login akun yang join membership, refresh halaman, lalu coba lagi."
+            "YouTube rejected membership access even though cookies.txt is present. "
+            "Make sure your browser tab is signed in to an account with channel membership, refresh the page, and try again."
         )
     return err_str
 
@@ -1469,7 +1469,7 @@ def download_direct_file(
         )
 
     if requests is None:
-        raise RuntimeError("Module 'requests' tidak tersedia untuk unduhan langsung.")
+        raise RuntimeError("The 'requests' module is unavailable for direct downloads.")
 
     sess = _build_requests_session(base_dir, referer=referer, user_agent=user_agent)
     src_ext = _clean_ext(detected_ext)

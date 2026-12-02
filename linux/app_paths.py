@@ -76,6 +76,89 @@ def get_icon_path() -> str:
     return candidates[0]
 
 
+def get_logo_path() -> str:
+    """Return full path to high-DPI app_logo.png (fallback app_icon.png)."""
+    candidates = [
+        os.path.join(get_resource_dir(), "app_logo.png"),
+        os.path.join(get_app_dir(), "app_logo.png"),
+        os.path.join(get_icon_path()),
+    ]
+    for p in candidates:
+        if os.path.isfile(p):
+            return p
+    return candidates[0]
+
+
+def get_mascot_path() -> str:
+    """Return full path to full-body transparent chibi mascot (app_mascot.png)."""
+    candidates = [
+        os.path.join(get_resource_dir(), "app_mascot.png"),
+        os.path.join(get_app_dir(), "app_mascot.png"),
+    ]
+    for p in candidates:
+        if os.path.isfile(p):
+            return p
+    return get_logo_path()
+
+
+def get_mascot_badge_path() -> str:
+    """Return full path to circular sapphire-gold chibi mascot avatar (mascot_badge.png)."""
+    candidates = [
+        os.path.join(get_resource_dir(), "mascot_badge.png"),
+        os.path.join(get_app_dir(), "mascot_badge.png"),
+    ]
+    for p in candidates:
+        if os.path.isfile(p):
+            return p
+    return get_logo_path()
+
+
+def _autostart_desktop_path() -> str:
+    xdg_cfg = os.environ.get("XDG_CONFIG_HOME", os.path.join(os.path.expanduser("~"), ".config"))
+    return os.path.join(xdg_cfg, "autostart", "ilham-download-manager.desktop")
+
+
+def get_startup_enabled() -> bool:
+    """Return True if XDG autostart desktop entry exists on Linux."""
+    return os.path.isfile(_autostart_desktop_path())
+
+
+def set_startup_enabled(enabled: bool) -> bool:
+    """Create or remove XDG autostart desktop entry on Linux."""
+    path = _autostart_desktop_path()
+    try:
+        if enabled:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            if IS_FROZEN:
+                exec_cmd = f'"{sys.executable}" --minimized --tray-on-close'
+            else:
+                start_sh = os.path.join(get_app_dir(), "start.sh")
+                if os.path.isfile(start_sh):
+                    exec_cmd = f'"{start_sh}" --minimized --tray-on-close'
+                else:
+                    app_py = os.path.join(get_app_dir(), "app.py")
+                    exec_cmd = f'"{sys.executable}" "{app_py}" --minimized --tray-on-close'
+            icon = get_icon_path()
+            content = (
+                "[Desktop Entry]\n"
+                "Type=Application\n"
+                "Name=Ilham Download Manager\n"
+                "Comment=Ilham Download Manager Background Tray\n"
+                f"Exec={exec_cmd}\n"
+                f"Icon={icon}\n"
+                "Terminal=false\n"
+                "X-GNOME-Autostart-enabled=true\n"
+            )
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+        else:
+            if os.path.isfile(path):
+                os.remove(path)
+        return True
+    except Exception:
+        return False
+
+
 def get_extension_dir() -> str:
     """Return full path to the bundled browser-extension folder."""
     candidates = [

@@ -5,36 +5,52 @@
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
-      width: 355px;
-      font-family: system-ui, 'Ubuntu', 'Noto Sans', 'Segoe UI', Roboto, sans-serif;
-      background: #F1F5F9;
+      width: 365px;
+      font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+      background: #F3F6FC;
       color: #0F172A;
     }
     .header {
-      background: linear-gradient(135deg, #1D4ED8, #2563EB);
-      padding: 14px 16px;
+      background: linear-gradient(135deg, #0B1120 0%, #172554 68%, #1E3A8A 100%);
+      border-bottom: 2px solid #D97706;
+      padding: 13px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: 10px;
       color: #ffffff;
+    }
+    .header-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .header-logo {
+      width: 30px;
+      height: 30px;
+      flex-shrink: 0;
+      filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));
     }
     .header-left h1 {
-      font-size: 15px;
+      font-size: 14.5px;
       font-weight: 700;
       letter-spacing: -0.2px;
+      line-height: 1.2;
     }
     .header-left small {
-      color: rgba(255,255,255,0.82);
-      font-size: 11px;
+      color: rgba(226, 232, 240, 0.84);
+      font-size: 10.5px;
+      display: block;
     }
     .version-badge {
-      background: rgba(255,255,255,0.18);
-      border: 1px solid rgba(255,255,255,0.28);
-      color: #ffffff;
+      background: rgba(251, 191, 36, 0.14);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      color: #FDE68A;
       font-size: 10px;
       font-weight: 700;
-      padding: 3px 8px;
-      border-radius: 10px;
+      padding: 3px 9px;
+      border-radius: 12px;
       white-space: nowrap;
       flex-shrink: 0;
     }
@@ -224,6 +240,28 @@
       flex-shrink: 0;
     }
 
+    .downloads-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      margin: 4px 2px 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #475569;
+    }
+    .clear-btn {
+      background: #E2E8F0;
+      color: #334155;
+      border: none;
+      border-radius: 7px;
+      padding: 3px 8px;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .clear-btn:hover { background: #CBD5E1; color: #0F172A; }
+
     .downloads-list {
       max-height: 195px;
       overflow-y: auto;
@@ -312,11 +350,14 @@
 </head>
 <body>
   <div class="header">
-    <div class="header-left">
-      <h1>⬇️ Ilham Download Manager</h1>
-      <small>Video, Gambar, Audio & Semua File</small>
+    <div class="header-brand">
+      <img class="header-logo" src="icons/mascot64.png" alt="Ilham DM Mascot" style="border-radius: 50%;">
+      <div class="header-left">
+        <h1>Ilham Download Manager</h1>
+        <small data-i18n="subtitle">Video, Image, Audio &amp; All Files</small>
+      </div>
     </div>
-    <span class="version-badge">Version 1.0.1</span>
+    <span class="version-badge">Version 1.0.2</span>
   </div>
 
   <div class="status-bar">
@@ -324,21 +365,21 @@
     <span class="status-text" id="statusText">Checking server...</span>
   </div>
 
-  <label class="intercept-bar" title="Alihkan semua tombol unduh di website & browser ke Ilham DM">
-    <span>⚡ Alihkan semua unduhan ke Ilham DM</span>
+  <label class="intercept-bar" id="interceptLabel" title="Redirect all browser &amp; page download buttons to Ilham DM">
+    <span data-i18n="intercept">⚡ Redirect all downloads to Ilham DM</span>
     <input type="checkbox" id="interceptToggle" checked>
   </label>
 
   <div class="body">
     <div class="card">
       <div class="input-group">
-        <label>Tautan Video / Media / File</label>
-        <input type="text" id="urlInput" placeholder="Tempel URL apa pun (Video, PNG, MP3, PDF, ZIP...)">
+        <label data-i18n="urlLabel">Media / File URL</label>
+        <input type="text" id="urlInput" placeholder="Paste any URL (Video, PNG, MP3, PDF, ZIP...)">
       </div>
 
       <div class="row-2col" style="margin-bottom: 12px;">
         <div class="input-group" id="qualityGroup">
-          <label>Kualitas</label>
+          <label data-i18n="quality">Quality</label>
           <select id="qualitySelect">
             <option value="2160">4K (2160p)</option>
             <option value="1440">2K (1440p)</option>
@@ -353,7 +394,7 @@
         </div>
 
         <div class="input-group" id="formatGroup">
-          <label id="formatLabel">Format</label>
+          <label id="formatLabel" data-i18n="formatLabel">Format</label>
           <select id="formatSelect">
             <option value="mp4_h264" selected>MP4 (H.264)</option>
             <option value="mp4_auto">MP4 (Auto)</option>
@@ -364,24 +405,29 @@
         </div>
       </div>
 
-      <button class="btn btn-primary" id="downloadBtn" disabled>
+      <button class="btn btn-primary" id="downloadBtn" disabled data-i18n="downloadBtn">
         ⬇️ Download with Ilham DM
       </button>
-      <button class="btn btn-secondary" id="currentTabBtn">
-        📋 Gunakan URL Tab Aktif
+      <button class="btn btn-secondary" id="currentTabBtn" data-i18n="currentTabBtn">
+        📋 Use Active Tab URL
       </button>
     </div>
 
     <div class="detected-box" id="detectedBox">
-      <div class="detected-title">🎬 Video Terdeteksi di Halaman Ini</div>
+      <div class="detected-title" data-i18n="detectedTitle">🎬 Videos Detected on This Page</div>
       <div id="detectedList"></div>
+    </div>
+
+    <div class="downloads-bar" id="downloadsBar">
+      <span id="downloadsBarTitle" data-i18n="queueRecent">Queue &amp; Recent</span>
+      <button class="clear-btn" id="clearDoneBtn" data-i18n="clearDone">🧹 Clear</button>
     </div>
 
     <div class="downloads-list" id="downloadsList"></div>
   </div>
 
   <div class="footer">
-    Ilham Download Manager • Version 1.0.1 • Anti-AV1 H.264 & Auto Cookies
+    Ilham Download Manager • Version 1.0.2 • Anti-AV1 H.264 &amp; Auto Cookies
   </div>
 
   <script src="popup.js"></script>
