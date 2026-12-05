@@ -12,6 +12,7 @@ use crate::paths;
 use crate::state::AppState;
 
 const YTDLP_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
+const DENO_URL: &str = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip";
 const FFMPEG_URLS: &[&str] = &[
     "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip",
     "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl-shared.zip",
@@ -56,6 +57,24 @@ pub fn find_ffmpeg_exe(data_dir: &Path) -> Option<PathBuf> {
     find_ffmpeg_dir(data_dir).map(|d| d.join("ffmpeg.exe"))
 }
 
+/// Detect installed JS runtimes (`deno`, `node`, `bun`, `quickjs`) for yt-dlp's YouTube EJS solver.
+/// Returns arguments formatted for `--js-runtimes` (e.g., `deno:C:\...\deno.exe`, `node`).
+pub fn find_js_runtimes(data_dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let managed_deno = paths::managed_bin_dir(data_dir).join("deno.exe");
+    if managed_deno.is_file() {
+        out.push(format!("deno:{}", managed_deno.to_string_lossy()));
+    } else if which::which("deno").is_ok() {
+        out.push("deno".to_string());
+    }
+    for rt in ["node", "bun", "quickjs"] {
+        if which::which(rt).is_ok() {
+            out.push(rt.to_string());
+        }
+    }
+    out
+}
+
 pub fn refresh_tools_status(state: &Arc<AppState>) -> ToolsStatus {
     let cur = state.get_tools_status();
     let ytdlp = find_ytdlp(&state.data_dir);
@@ -92,8 +111,9 @@ pub async fn ensure_tools_installed(
 
     let need_ytdlp = force_update || find_ytdlp(&state.data_dir).is_none();
     let need_ffmpeg = force_update || find_ffmpeg_dir(&state.data_dir).is_none();
+    let need_deno = find_js_runtimes(&state.data_dir).is_empty();
 
-    if !need_ytdlp && !need_ffmpeg {
+    if !need_ytdlp && !need_ffmpeg && !need_deno {
         return Ok(refresh_tools_status(&state));
     }
 
@@ -195,6 +215,18 @@ pub async fn ensure_tools_installed(
             mark_tools_error(&state, &err);
             return Err(err);
         }
+    }
+
+    // Only download Deno JS runtime if the user doesn't already have node/deno/bun/quickjs installed
+    if need_deno {
+        update_progress("downloading_ytdlp", 95.0);
+        let deno_zip = bin_dir.join("deno.zip.part");
+        if stream_to_file(&client, DENO_URL, &deno_zip, |_| {}).await.is_ok() {
+            let zc = deno_zip.clone();
+            let bc = bin_dir.clone();
+            let _ = tokio::task::spawn_blocking(move || extract_deno_zip(&zc, &bc)).await;
+        }
+        let _ = fs::remove_file(&deno_zip);
     }
 
     let ytdlp = find_ytdlp(&state.data_dir);
@@ -317,4 +349,33 @@ fn extract_ffmpeg_zip(zip_path: &Path, bin_dir: &Path) -> Result<(), String> {
         return Err("ffmpeg.exe not found inside archive".to_string());
     }
     Ok(())
+}
+
+fn extract_deno_zip(zip_path: &Path, bin_dir: &Path) -> Result<(), String> {
+    let f = fs::File::open(zip_path).map_err(|e| format!("Open Deno zip failed: {e}"))?;
+    let mut archive =
+        zip::ZipArchive::new(f).map_err(|e| format!("Invalid Deno zip archive: {e}"))?;
+
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| format!("Deno zip entry error: {e}"))?;
+        if entry.is_dir() {
+            continue;
+        }
+        let name = entry.name().replace('\\', "/");
+        if name.rsplit('/').next().map(|n| n.eq_ignore_ascii_case("deno.exe")).unwrap_or(false) {
+            let part_out = bin_dir.join("deno.exe.part");
+            let final_out = bin_dir.join("deno.exe");
+            let mut out_file = fs::File::create(&part_out)
+                .map_err(|e| format!("Create deno.exe failed: {e}"))?;
+            io::copy(&mut entry, &mut out_file)
+                .map_err(|e| format!("Extract deno.exe failed: {e}"))?;
+            drop(out_file);
+            paths::replace_file(&part_out, &final_out)
+                .map_err(|e| format!("Install deno.exe failed: {e}"))?;
+            return Ok(());
+        }
+    }
+    Err("deno.exe not found inside archive".to_string())
 }

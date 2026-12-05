@@ -66,6 +66,22 @@ const AUDIO_EXTS: &[&str] = &["mp3", "m4a", "wav", "flac", "ogg", "aac", "opus",
 const DOC_EXTS: &[&str] = &["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "md", "rtf", "epub", "json", "xml"];
 const ARCHIVE_EXTS: &[&str] = &["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso", "exe", "msi", "apk", "dmg", "deb", "appimage"];
 
+pub fn is_youtube_host(raw_url: &str) -> bool {
+    let Ok(parsed) = Url::parse(raw_url.trim()) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let low = host.to_lowercase();
+    low == "youtube.com"
+        || low.ends_with(".youtube.com")
+        || low == "youtu.be"
+        || low.ends_with(".youtu.be")
+        || low == "googlevideo.com"
+        || low.ends_with(".googlevideo.com")
+}
+
 pub fn has_dedicated_extractor(raw_url: &str) -> bool {
     let Ok(parsed) = Url::parse(raw_url.trim()) else {
         return false;
@@ -344,69 +360,88 @@ pub struct YtDlpFormatSpec {
     pub format_selector: String,
     pub merge_output: Option<String>,
     pub extract_audio: Option<String>,
+    pub format_sort: Option<String>,
 }
 
 pub fn build_ytdlp_format_spec(quality: &str, out_format: &str) -> YtDlpFormatSpec {
     let q = quality_to_label(quality);
     if q.contains("Audio Only") {
-        let codec = if q.contains("M4A") {
-            "m4a"
+        let (selector, codec) = if q.contains("M4A") {
+            ("bestaudio[acodec^=mp4a]/bestaudio[ext=m4a]/bestaudio/best", "m4a")
         } else if q.contains("WAV") {
-            "wav"
+            ("bestaudio/best", "wav")
         } else {
-            "mp3"
+            ("bestaudio/best", "mp3")
         };
         return YtDlpFormatSpec {
-            format_selector: "bestaudio/best".to_string(),
+            format_selector: selector.to_string(),
             merge_output: None,
             extract_audio: Some(codec.to_string()),
+            format_sort: None,
         };
     }
 
-    let max_h = if q.contains("2160") {
-        Some(2160)
+    let max_h: u32 = if q.contains("2160") {
+        2160
     } else if q.contains("1440") {
-        Some(1440)
+        1440
     } else if q.contains("1080") {
-        Some(1080)
+        1080
     } else if q.contains("720") {
-        Some(720)
+        720
     } else if q.contains("480") {
-        Some(480)
+        480
     } else if q.contains("360") {
-        Some(360)
+        360
     } else {
-        Some(1080)
+        1080
     };
 
-    let h_filter = max_h.map(|h| format!("[height<={h}]")).unwrap_or_default();
+    let h_filter = format!("[height<={max_h}]");
     let f = format_to_label(out_format);
 
     if f == "WEBM" {
         return YtDlpFormatSpec {
             format_selector: format!(
-                "bestvideo{h_filter}[ext=webm]+bestaudio[ext=webm]/bestvideo{h_filter}+bestaudio/best{h_filter}/best"
+                "bestvideo{h_filter}[ext=webm]+bestaudio[ext=webm]/bestvideo{h_filter}[vcodec^=vp]+bestaudio[acodec^=opus]/bestvideo{h_filter}+bestaudio/best{h_filter}/best"
             ),
             merge_output: Some("webm".to_string()),
             extract_audio: None,
+            format_sort: Some("vcodec:vp9,acodec:opus".to_string()),
         };
     }
 
     let force_h264 = f.contains("H.264");
     let merge = if f.starts_with("MKV") { "mkv" } else { "mp4" };
 
-    let selector = if force_h264 {
-        format!(
-            "bestvideo{h_filter}[vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo{h_filter}[vcodec^=avc1]+bestaudio/bestvideo{h_filter}[vcodec!*=av01]+bestaudio/bestvideo{h_filter}+bestaudio/best{h_filter}/best"
-        )
+    let (selector, sort) = if force_h264 {
+        if max_h <= 1080 {
+            (
+                format!(
+                    "bestvideo{h_filter}[vcodec^=avc]+bestaudio[acodec^=mp4a]/bestvideo{h_filter}[vcodec^=avc]+bestaudio/best{h_filter}[vcodec^=avc]/bestvideo{h_filter}[vcodec^=h264]+bestaudio[acodec^=mp4a]/bestvideo{h_filter}[vcodec^=h264]+bestaudio/best{h_filter}[vcodec^=h264]/bestvideo{h_filter}[vcodec!^=av01]+bestaudio[acodec^=mp4a]/bestvideo{h_filter}[vcodec!^=av01]+bestaudio/best{h_filter}[vcodec!^=av01]/bestvideo{h_filter}+bestaudio/best{h_filter}/best"
+                ),
+                Some("vcodec:h264,acodec:aac".to_string()),
+            )
+        } else {
+            (
+                format!(
+                    "bestvideo{h_filter}[vcodec!^=av01]+bestaudio[acodec^=mp4a]/bestvideo{h_filter}[vcodec!^=av01]+bestaudio/best{h_filter}[vcodec!^=av01]/bestvideo{h_filter}+bestaudio/best{h_filter}/best"
+                ),
+                Some("res,vcodec:h264,acodec:aac".to_string()),
+            )
+        }
     } else {
-        format!("bestvideo{h_filter}+bestaudio/best{h_filter}/best")
+        (
+            format!("bestvideo{h_filter}+bestaudio/best{h_filter}/best"),
+            None,
+        )
     };
 
     YtDlpFormatSpec {
         format_selector: selector,
         merge_output: Some(merge.to_string()),
         extract_audio: None,
+        format_sort: sort,
     }
 }
 
@@ -497,8 +532,12 @@ mod tests {
             "tool-win64"
         );
         let spec = build_ytdlp_format_spec("best", "mp4_h264");
-        assert!(spec.format_selector.contains("avc1"));
+        assert!(spec.format_selector.contains("vcodec^=avc"));
         assert_eq!(spec.merge_output.as_deref(), Some("mp4"));
+        assert_eq!(spec.format_sort.as_deref(), Some("vcodec:h264,acodec:aac"));
+        assert!(is_youtube_host("https://www.youtube.com/watch?v=yenjUPQvyb8"));
+        assert!(is_youtube_host("https://youtu.be/yenjUPQvyb8"));
+        assert!(!is_youtube_host("https://example.com/video.mp4"));
         let audio = build_ytdlp_format_spec("audio_mp3", "mp4_h264");
         assert_eq!(audio.extract_audio.as_deref(), Some("mp3"));
     }

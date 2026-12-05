@@ -415,6 +415,18 @@ pub async fn probe_resource(
     }
 }
 
+fn apply_ytdlp_js_runtime_args(cmd: &mut tokio::process::Command, data_dir: &Path) {
+    let runtimes = tools::find_js_runtimes(data_dir);
+    if runtimes.is_empty() {
+        cmd.args(["--js-runtimes", "deno"]);
+    } else {
+        for rt in runtimes {
+            cmd.args(["--js-runtimes", &rt]);
+        }
+    }
+    cmd.args(["--remote-components", "ejs:github"]);
+}
+
 async fn probe_with_ytdlp(
     data_dir: &Path,
     ytdlp_path: &Path,
@@ -430,16 +442,22 @@ async fn probe_with_ytdlp(
         "--no-playlist",
         "--no-warnings",
         "--skip-download",
+        "--color",
+        "no_color",
     ]);
+    apply_ytdlp_js_runtime_args(&mut cmd, data_dir);
     let (has_cookies, _) = paths::cookies_status(data_dir);
     if has_cookies {
         cmd.arg("--cookies").arg(paths::cookies_path(data_dir));
     }
-    if !referer.trim().is_empty() {
-        cmd.arg("--referer").arg(referer.trim());
-    }
-    if !user_agent.trim().is_empty() {
-        cmd.arg("--user-agent").arg(user_agent.trim());
+    // Never override YouTube's internal client User-Agent/Referer (breaks YouTube formats)
+    if !classify::is_youtube_host(url) {
+        if !referer.trim().is_empty() {
+            cmd.arg("--referer").arg(referer.trim());
+        }
+        if !user_agent.trim().is_empty() {
+            cmd.arg("--user-agent").arg(user_agent.trim());
+        }
     }
     cmd.arg(url);
     cmd.stdout(Stdio::piped()).stderr(Stdio::null());
@@ -1283,17 +1301,33 @@ async fn run_ytdlp_download(
     cookie_modes.push(CookieMode::None);
 
     let mut last_err = String::from("Download failed");
+    let mut format_relaxed = false;
     for (attempt, mode) in cookie_modes.iter().enumerate() {
         if ctrl.is_cancelled() || ctrl.is_paused() {
             break;
         }
+        let active_spec = if format_relaxed {
+            classify::YtDlpFormatSpec {
+                format_selector: "bestvideo+bestaudio/best".to_string(),
+                merge_output: spec.merge_output.clone(),
+                extract_audio: spec.extract_audio.clone(),
+                format_sort: None,
+            }
+        } else {
+            classify::YtDlpFormatSpec {
+                format_selector: spec.format_selector.clone(),
+                merge_output: spec.merge_output.clone(),
+                extract_audio: spec.extract_audio.clone(),
+                format_sort: spec.format_sort.clone(),
+            }
+        };
         match execute_ytdlp_once(
             state,
             id,
             rec,
             &ytdlp_path,
             ffmpeg_dir.as_deref(),
-            &spec,
+            &active_spec,
             &out_tmpl,
             mode,
             ctrl.clone(),
@@ -1324,16 +1358,51 @@ async fn run_ytdlp_download(
             Err(YtDlpStop::Error(err)) => {
                 last_err = err.clone();
                 let low = err.to_lowercase();
+                if low.contains("requested format is not available") {
+                    format_relaxed = true;
+                }
                 let retryable = low.contains("cookie")
                     || low.contains("sign in")
                     || low.contains("bot")
                     || low.contains("dpapi")
+                    || low.contains("decrypt")
                     || low.contains("permission")
-                    || low.contains("403");
+                    || low.contains("403")
+                    || low.contains("requested format is not available");
                 if !retryable || attempt + 1 >= cookie_modes.len() {
                     break;
                 }
             }
+        }
+    }
+
+    // Final safety retry without cookies & relaxed format selector if format error occurred on last attempt
+    if !ctrl.is_cancelled()
+        && !ctrl.is_paused()
+        && last_err.to_lowercase().contains("requested format is not available")
+    {
+        let fallback_spec = classify::YtDlpFormatSpec {
+            format_selector: "bestvideo+bestaudio/best".to_string(),
+            merge_output: spec.merge_output.clone(),
+            extract_audio: spec.extract_audio.clone(),
+            format_sort: None,
+        };
+        if let Ok(final_path) = execute_ytdlp_once(
+            state,
+            id,
+            rec,
+            &ytdlp_path,
+            ffmpeg_dir.as_deref(),
+            &fallback_spec,
+            &out_tmpl,
+            &CookieMode::None,
+            ctrl.clone(),
+        )
+        .await
+        {
+            let size = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
+            mark_completed(state, id, final_path, size);
+            return;
         }
     }
 
@@ -1387,6 +1456,16 @@ async fn execute_ytdlp_once(
         "--progress",
         "--continue",
         "--no-playlist",
+        "--color",
+        "no_color",
+        "--retries",
+        "10",
+        "--fragment-retries",
+        "10",
+        "--extractor-retries",
+        "5",
+        "--socket-timeout",
+        "20",
         "-f",
         &spec.format_selector,
         "--progress-template",
@@ -1394,7 +1473,11 @@ async fn execute_ytdlp_once(
         "--print",
         "after_move:IDM_FINAL|%(filepath)s",
     ]);
+    apply_ytdlp_js_runtime_args(&mut cmd, &state.data_dir);
 
+    if let Some(sort) = &spec.format_sort {
+        cmd.args(["-S", sort]);
+    }
     if let Some(ff) = ffmpeg_dir {
         cmd.arg("--ffmpeg-location").arg(ff);
     }
@@ -1416,11 +1499,14 @@ async fn execute_ytdlp_once(
         CookieMode::None => {}
     }
 
-    if !rec.referer.trim().is_empty() {
-        cmd.args(["--referer", rec.referer.trim()]);
-    }
-    if !rec.user_agent.trim().is_empty() {
-        cmd.args(["--user-agent", rec.user_agent.trim()]);
+    // Never override YouTube's internal client User-Agent/Referer (breaks YouTube formats)
+    if !classify::is_youtube_host(rec.url.trim()) {
+        if !rec.referer.trim().is_empty() {
+            cmd.args(["--referer", rec.referer.trim()]);
+        }
+        if !rec.user_agent.trim().is_empty() {
+            cmd.args(["--user-agent", rec.user_agent.trim()]);
+        }
     }
 
     cmd.arg(rec.url.trim());
