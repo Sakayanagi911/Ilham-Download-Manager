@@ -1,15 +1,20 @@
-name: Build & Release Linux
+name: Build & Release Linux (Rust + Tauri 2)
 
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Target GitHub Release tag (e.g. v1.0.2)"
+        description: "Target GitHub Release tag (e.g. v1.0.3)"
         required: false
-        default: "v1.0.2"
+        default: "v1.0.3"
+      publish_release:
+        description: "Attach Linux assets to GitHub Release"
+        type: boolean
+        required: false
+        default: true
   push:
     tags:
-      - "v*"
+      - "v*-linux*"
 
 permissions:
   contents: write
@@ -25,33 +30,38 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Linux system dependencies
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            linux/src-tauri/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('linux/src-tauri/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Install Linux Tauri 2 & packaging dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            python3 python3-pip python3-venv python3-tk python3-pil.imagetk \
-            python3-gi gir1.2-ayatanaappindicator3-0.1 \
-            ffmpeg xdg-utils desktop-file-utils xvfb curl xz-utils zip \
-            || true
+            libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
+            libssl-dev pkg-config build-essential patchelf \
+            xvfb dbus-x11 xdg-utils desktop-file-utils curl xz-utils zip ffmpeg
           sudo apt-get install -y libfuse2t64 || sudo apt-get install -y libfuse2 || true
 
-      - name: Set up Python environment & install requirements
+      - name: Validate Frontend & Extension JS syntax
         run: |
-          python3 -m venv --system-site-packages .venv
-          .venv/bin/pip install --upgrade pip
-          .venv/bin/pip install -r requirements.txt
-
-      - name: Fetch BtbN FFmpeg GPL Shared 8.1 for Linux standalone bundle
-        run: |
-          mkdir -p bin lib /tmp/fftmp
-          curl -fsSL "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n8.1.3-27-g8dca1586f4-linux64-gpl-shared-8.1.tar.xz" -o /tmp/ffmpeg-shared.tar.xz
-          tar -xf /tmp/ffmpeg-shared.tar.xz -C /tmp/fftmp --strip-components=1
-          cp /tmp/fftmp/bin/ffmpeg /tmp/fftmp/bin/ffprobe bin/
-          cp -a /tmp/fftmp/lib/. lib/
-          chmod +x bin/ffmpeg bin/ffprobe
-          ./bin/ffmpeg -version | head -n 2
-          ./bin/ffprobe -version | head -n 2
-          rm -rf /tmp/fftmp /tmp/ffmpeg-shared.tar.xz
+          node --check ui/i18n.js
+          node --check ui/app.js
+          node --check browser-extension/background.js
+          node --check browser-extension/content.js
+          node --check browser-extension/popup.js
 
       - name: Install appimagetool
         run: |
@@ -59,26 +69,27 @@ jobs:
           chmod +x /tmp/appimagetool
           sudo mv /tmp/appimagetool /usr/local/bin/appimagetool
 
-      - name: Build Linux packages (.deb, .tar.gz, .AppImage)
+      - name: Build Linux Rust + Tauri 2 packages (.deb, .tar.gz, .AppImage)
         run: |
-          chmod +x install.sh start.sh build_linux.sh build_deb.sh
+          chmod +x build_linux.sh build_deb.sh
           ./build_linux.sh
 
-      - name: Verify built packages & headless runtime smoke test
+      - name: Verify built packages & headless runtime smoke test (Port 5000)
         run: |
           ls -lh installer_output/
-          dpkg-deb --info installer_output/ilham-download-manager_1.0.2_amd64.deb
-          xvfb-run -a bash -c '
-            ./dist/IlhamDownloadManager/IlhamDownloadManager --tray-on-close &
+          dpkg-deb --info installer_output/ilham-download-manager_1.0.3_amd64.deb
+          dbus-run-session -- xvfb-run -a bash -c '
+            ./dist/IlhamDownloadManager/IlhamDownloadManager --minimized &
             PID=$!
             for i in $(seq 1 40); do
               HEALTH=$(curl -sf http://127.0.0.1:5000/health || true)
               if [ -n "$HEALTH" ]; then
                 echo "HEALTH=$HEALTH"
-                echo "$HEALTH" | grep -q "\"ffmpeg_ready\":true"
-                echo "$HEALTH" | grep -q "\"version\":\"1.0.2\""
-                curl -sf http://127.0.0.1:5000/wakeup
-                echo ""
+                echo "$HEALTH" | grep -q "\"status\":\"ok\""
+                echo "$HEALTH" | grep -q "\"version\":\"1.0.3\""
+                echo "$HEALTH" | grep -q "\"engine\":\"rust-tauri\""
+                curl -sf http://127.0.0.1:5000/status >/dev/null
+                curl -sf http://127.0.0.1:5000/settings | grep -q "\"language\":\"en\""
                 kill $PID || true
                 exit 0
               fi
@@ -90,21 +101,26 @@ jobs:
 
       - name: Create combined Linux release bundle ZIP
         run: |
-          (cd installer_output && zip -rq IlhamDownloadManager_v1.0.2_Linux_Bundle.zip \
-            ilham-download-manager_1.0.2_amd64.deb \
-            IlhamDownloadManager-1.0.2-x86_64.AppImage \
-            IlhamDownloadManager_v1.0.2_Linux_x86_64.tar.gz \
+          (cd installer_output && zip -rq IlhamDownloadManager_v1.0.3_Linux_Bundle.zip \
+            ilham-download-manager_1.0.3_amd64.deb \
+            IlhamDownloadManager-1.0.3-x86_64.AppImage \
+            IlhamDownloadManager_v1.0.3_Linux_x86_64.tar.gz \
             README.txt \
             browser-extension)
           ls -lh installer_output/
 
-      - name: Upload build artifacts
+      - name: Upload Linux build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ilham-download-manager-linux-v1.0.2
-          path: linux/installer_output/*
+          name: ilham-download-manager-linux-v1.0.3
+          path: |
+            linux/installer_output/ilham-download-manager_1.0.3_amd64.deb
+            linux/installer_output/IlhamDownloadManager-1.0.3-x86_64.AppImage
+            linux/installer_output/IlhamDownloadManager_v1.0.3_Linux_x86_64.tar.gz
+            linux/installer_output/IlhamDownloadManager_v1.0.3_Linux_Bundle.zip
 
       - name: Attach Linux packages to GitHub Release (preserving Windows assets)
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.publish_release == 'true' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_TAG: ${{ github.event.inputs.release_tag }}
@@ -114,59 +130,77 @@ jobs:
           elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="v1.0.2"
+            TAG="v1.0.3"
           fi
+
+          ASSETS=(
+            "installer_output/ilham-download-manager_1.0.3_amd64.deb"
+            "installer_output/IlhamDownloadManager-1.0.3-x86_64.AppImage"
+            "installer_output/IlhamDownloadManager_v1.0.3_Linux_x86_64.tar.gz"
+            "installer_output/IlhamDownloadManager_v1.0.3_Linux_Bundle.zip"
+          )
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${ASSETS[@]}" --clobber
+          else
+            gh release create "$TAG" "${ASSETS[@]}" --title "Ilham Download Manager $TAG (Windows & Linux — Rust + Tauri 2 Edition)"
+          fi
+
+          # Generate unified Windows & Linux release notes with real verified sizes
+          export RELEASE_JSON="$(gh release view "$TAG" --json assets)"
+          export TARGET_TAG="$TAG"
           python3 - <<'PYEOF'
-          import textwrap
-          notes = """## ⬇️ Ilham Download Manager v1.0.2 (Windows & Linux)
+          import json, os, textwrap
 
-          Unified release **v1.0.2** for **Windows (10/11)** and **Linux (x86_64 / amd64)** — no Python installation or separate terminal required.
+          tag = os.environ["TARGET_TAG"]
+          data = json.loads(os.environ["RELEASE_JSON"])
+          sizes = {a["name"]: f'{a["size"] / (1024 * 1024):.2f} MB' for a in data.get("assets", [])}
+          def sz(name, fallback=""):
+              return sizes.get(name, fallback)
 
-          ### ✨ What's New in v1.0.2
-          - **Settings Menu & Multi-Language (Full English Default):** Switch anytime between **English** (default), **Bahasa Indonesia**, **日本語**, and **Español**, plus configure theme (`Light`/`Dark`/`System`), default folder/quality/format/browser cookies, tray minimize behavior, sound effects, auto-history logging, IDM dialog prompts, and OS startup auto-launch.
-          - **Download History Tab:** Persistent download history (`history.json`) with live search, category filter (`All`, `Video`, `Image`, `Audio`, `File`), *Open File*, *Reveal in Folder*, *Redownload Again*, *Copy URL*, and individual/bulk clearing.
-          - **Draggable Browser Floating Button:** Press and hold with the mouse to reposition the *Download with Ilham Download Manager* floating button anywhere on YouTube and universal video players.
-          - **Fixed Stuck `Waiting for save location` Entries:** `awaiting_confirm` prompts no longer persist across restarts and can be dismissed cleanly via `[✕]` or `Clear` in the extension popup, or by closing the IDM prompt.
-          - **Luxury Obsidian & Pearl UI + Chibi Mascot:** New HiDPI sapphire-gold emblem icons, crisp typography, aligned Settings grid, and custom anime chibi mascot illustrations.
+          notes = f"""## ⬇️ Ilham Download Manager {tag} (Windows & Linux — Rust + Tauri 2 Edition)
+
+          Major cross-platform rewrite for **Windows (10/11)** and **Linux (`x86_64` / `amd64`)**: rebuilt natively in **Rust + Tauri 2** as an ultra-lightweight **Thin Installer (~5 MB)** — roughly **15–25× smaller** than the Python `v1.0.2` builds (~80–120 MB)!
+
+          ### ✨ What's New in {tag} (Windows & Linux)
+          - **Native Rust + Tauri 2 Engine:** Compiled native executable powered by `Tokio`, `Axum` (Port `5000`), `Reqwest`, and native WebView (WebView2 on Windows / WebKitGTK on Linux) — instant launch and ultra-low idle tray RAM.
+          - **Multi-Segment Parallel HTTP Downloads (`1x–8x`):** Accelerates large direct files (`ZIP`, `ISO`, `EXE`, `DEB`, `PDF`, direct media) with parallel HTTP byte-range workers, exact `.part.meta.json` resume recovery, and automatic single-stream CDN fallback.
+          - **Auto-Managed Media Engine (`yt-dlp`, `FFmpeg`, & JS Runtime):** Automatically downloads and updates `yt-dlp` and `FFmpeg` (plus `Deno` if no JS runtime is installed) into your local app data folder on first launch, with live progress banner and one-click **Update / Reinstall Engine** in Settings. Direct HTTP & image downloads work immediately!
+          - **Modern YouTube Support:** Automatic JS runtime detection (`node`/`deno`/`bun`/`quickjs`) + `--remote-components ejs:github`, YouTube header protection, H.264 anti-AV1 priority, and lossless UTF-8 filepath tracking (`--print-to-file`).
+          - **Pure-Rust Image Conversion:** Convert downloaded images natively to `PNG`, `JPG`, `WEBP`, `BMP`, `ICO`, or `GIF` with zero external image libraries.
+          - **Native OS Open & Reveal:** Uses Win32 `ShellExecuteW` + `SHOpenFolderAndSelectItems` on Windows and `xdg-open` + DBus `FileManager1.ShowItems` on Linux so special characters (`&`, `#`, `,`, spaces, Japanese/Unicode, Emoji) always open cleanly in the exact folder.
+          - **Full v1.0.2 Feature Parity:** English default + Indonesian / Japanese / Spanish, Light/Dark/System themes, Chibi Mascot UI, Download History with search & filters, draggable floating browser button, cookie sync, and zero stuck confirmation prompts.
 
           ---
 
-          ### 🪟 Windows Downloads
-          - **`IlhamDownloadManager_Setup_1.0.2.exe`** — One-click Windows installer (includes integrated Port 5000 server, bundled **FFmpeg GPL Shared 8.1**, `README.txt`, and `browser-extension/`).
-          - **`IlhamDownloadManager_v1.0.2_Windows.zip`** — Archive bundle containing the installer, guide, and browser extension.
+          ### 🪟 Windows Downloads (10 / 11)
+          - **`IlhamDownloadManager_Setup_1.0.3.exe`** (`{sz("IlhamDownloadManager_Setup_1.0.3.exe", "~5 MB")}`) — One-click Windows Thin Installer (auto-cleans legacy PyInstaller folders while preserving settings & history).
+          - **`IlhamDownloadManager_v1.0.3_Windows.zip`** (`{sz("IlhamDownloadManager_v1.0.3_Windows.zip", "~4.5 MB")}`) — Windows release bundle (installer + quick guide + `browser-extension/`).
 
           ### 🐧 Linux Downloads (`x86_64` / `amd64`)
-          - **`ilham-download-manager_1.0.2_amd64.deb`** — Native Debian/Ubuntu/Mint/Pop!_OS package:
+          - **`ilham-download-manager_1.0.3_amd64.deb`** (`{sz("ilham-download-manager_1.0.3_amd64.deb", "~5 MB")}`) — Native Debian / Ubuntu / Linux Mint / Pop!_OS package:
             ```bash
-            sudo apt install ./ilham-download-manager_1.0.2_amd64.deb
+            sudo apt install ./ilham-download-manager_1.0.3_amd64.deb
             ```
-          - **`IlhamDownloadManager-1.0.2-x86_64.AppImage`** — Single portable AppImage with bundled **FFmpeg GPL Shared 8.1**:
+          - **`IlhamDownloadManager-1.0.3-x86_64.AppImage`** (`{sz("IlhamDownloadManager-1.0.3-x86_64.AppImage", "~6 MB")}`) — Universal portable AppImage:
             ```bash
-            chmod +x IlhamDownloadManager-1.0.2-x86_64.AppImage
-            ./IlhamDownloadManager-1.0.2-x86_64.AppImage
+            chmod +x IlhamDownloadManager-1.0.3-x86_64.AppImage
+            ./IlhamDownloadManager-1.0.3-x86_64.AppImage
             ```
-          - **`IlhamDownloadManager_v1.0.2_Linux_x86_64.tar.gz`** — Portable `.tar.gz` archive.
-          - **`IlhamDownloadManager_v1.0.2_Linux_Bundle.zip`** — Complete Linux release bundle (all packages + `README.txt` + `browser-extension/`).
+          - **`IlhamDownloadManager_v1.0.3_Linux_x86_64.tar.gz`** (`{sz("IlhamDownloadManager_v1.0.3_Linux_x86_64.tar.gz", "~5 MB")}`) — Portable `.tar.gz` archive.
+          - **`IlhamDownloadManager_v1.0.3_Linux_Bundle.zip`** (`{sz("IlhamDownloadManager_v1.0.3_Linux_Bundle.zip", "~15 MB")}`) — Complete Linux bundle (all packages + `README.txt` + `browser-extension/`).
 
           ---
 
           ### 🌐 Browser Extension Installation (Chrome / Brave / Edge / Chromium)
           1. Open `chrome://extensions` (`brave://extensions`, `edge://extensions`, or `chromium://extensions`).
           2. Enable **Developer mode** (top-right toggle).
-          3. Click **Load unpacked** and select the `browser-extension` folder *(accessible via Start Menu / System Tray -> **Open Extension Folder**, or `/opt/ilham-download-manager/browser-extension` on Debian `.deb`)*.
+          3. Click **Load unpacked** and select the `browser-extension` folder *(accessible via System Tray -> **Open Extension Folder**, Windows Start Menu -> **Browser Extension Folder**, or `/opt/ilham-download-manager/browser-extension` on Debian/Ubuntu `.deb`)*.
           """
           with open("/tmp/relnotes.md", "w", encoding="utf-8") as f:
               f.write(textwrap.dedent(notes))
           PYEOF
-          ASSETS=(
-            "installer_output/ilham-download-manager_1.0.2_amd64.deb"
-            "installer_output/IlhamDownloadManager-1.0.2-x86_64.AppImage"
-            "installer_output/IlhamDownloadManager_v1.0.2_Linux_x86_64.tar.gz"
-            "installer_output/IlhamDownloadManager_v1.0.2_Linux_Bundle.zip"
-          )
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${ASSETS[@]}" --clobber
-            gh release edit "$TAG" --title "Ilham Download Manager $TAG (Windows & Linux)" --notes-file /tmp/relnotes.md
-          else
-            gh release create "$TAG" "${ASSETS[@]}" --title "Ilham Download Manager $TAG (Windows & Linux)" --notes-file /tmp/relnotes.md
-          fi
+
+          gh release edit "$TAG" \
+            --title "Ilham Download Manager $TAG (Windows & Linux — Rust + Tauri 2 Edition)" \
+            --notes-file /tmp/relnotes.md

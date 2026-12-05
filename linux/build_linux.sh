@@ -3,51 +3,35 @@ set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$APP_DIR"
-VERSION="1.0.2"
+VERSION="1.0.3"
 ARCH="$(uname -m)"
 
-echo "============================================"
-echo "  Ilham Download Manager v$VERSION - Linux Build"
-echo "============================================"
+echo "==================================================================="
+echo "  Ilham Download Manager v$VERSION - Linux Rust + Tauri 2 Build"
+echo "==================================================================="
 
-if [ -x "$APP_DIR/.venv/bin/python" ]; then
-    PY="$APP_DIR/.venv/bin/python"
-else
-    PY="$(command -v python3)"
+if ! command -v cargo >/dev/null 2>&1; then
+    echo "ERROR: Rust/Cargo not found. Install from https://rustup.rs/"
+    exit 1
 fi
 
-echo "[1/5] Generating PNG icons..."
-"$PY" "$APP_DIR/generate_icons.py"
+echo "[1/4] Running Rust unit & HTTP API tests..."
+(cd src-tauri && cargo test --verbose)
 
-echo "[2/5] Verifying PyInstaller & pystray..."
-"$PY" -m pip install pyinstaller pystray Pillow --quiet
+echo "[2/4] Building Rust + Tauri 2 release binary..."
+(cd src-tauri && cargo build --release)
 
-echo "[3/5] Running PyInstaller..."
-rm -rf dist/IlhamDownloadManager build/
-"$PY" -m PyInstaller --noconfirm --clean --log-level WARN build_linux.spec
-
-echo "[4/5] Preparing portable bundle (browser-extension, README.txt, bin/)..."
-mkdir -p dist/IlhamDownloadManager/bin
-if [ -x "$APP_DIR/bin/ffmpeg" ]; then
-    cp -a "$APP_DIR/bin/." dist/IlhamDownloadManager/bin/
-    echo "  Copied bundled FFmpeg from bin/"
-    if [ -d "$APP_DIR/lib" ]; then
-        mkdir -p dist/IlhamDownloadManager/lib
-        cp -a "$APP_DIR/lib/." dist/IlhamDownloadManager/lib/
-        echo "  Copied shared FFmpeg libs from lib/"
-    fi
-elif command -v ffmpeg >/dev/null 2>&1; then
-    echo "  Note: menggunakan FFmpeg sistem di PATH (atau taruh ffmpeg/ffprobe di bin/)."
-fi
-
+echo "[3/4] Staging portable Linux distribution..."
+rm -rf dist/IlhamDownloadManager
+mkdir -p dist/IlhamDownloadManager
+cp "src-tauri/target/release/IlhamDownloadManager" dist/IlhamDownloadManager/IlhamDownloadManager
+chmod 755 dist/IlhamDownloadManager/IlhamDownloadManager
 cp -r "$APP_DIR/browser-extension" dist/IlhamDownloadManager/browser-extension
 cp "$APP_DIR/README_INSTALL.txt" dist/IlhamDownloadManager/README.txt
 cp "$APP_DIR/app_icon.png" dist/IlhamDownloadManager/app_icon.png
-cp "$APP_DIR/app_logo.png" dist/IlhamDownloadManager/app_logo.png
-cp "$APP_DIR/app_mascot.png" dist/IlhamDownloadManager/app_mascot.png
-cp "$APP_DIR/mascot_badge.png" dist/IlhamDownloadManager/mascot_badge.png
+ls -lh dist/IlhamDownloadManager/IlhamDownloadManager
 
-echo "[5/5] Creating shareable packages in installer_output/..."
+echo "[4/4] Creating Linux packages (.tar.gz, .deb, .AppImage) in installer_output/..."
 rm -rf installer_output
 mkdir -p installer_output
 cp "$APP_DIR/README_INSTALL.txt" installer_output/README.txt
@@ -57,12 +41,10 @@ TAR_NAME="IlhamDownloadManager_v${VERSION}_Linux_${ARCH}.tar.gz"
 tar -czf "installer_output/$TAR_NAME" -C dist IlhamDownloadManager
 echo "  Created installer_output/$TAR_NAME"
 
-# Build .deb if dpkg-deb exists
 if command -v dpkg-deb >/dev/null 2>&1; then
     bash "$APP_DIR/build_deb.sh"
 fi
 
-# Build AppImage if appimagetool is available
 if command -v appimagetool >/dev/null 2>&1; then
     echo "  Building AppImage via appimagetool..."
     rm -rf build_appdir
@@ -74,17 +56,17 @@ if command -v appimagetool >/dev/null 2>&1; then
 [Desktop Entry]
 Type=Application
 Name=Ilham Download Manager
-Comment=Universal Media & Video Downloader
+Comment=Lightweight Rust + Tauri 2 Media & Multi-Segment Downloader
 Exec=IlhamDownloadManager
 Icon=ilham-download-manager
-Categories=Network;Utility;
+Categories=Network;Utility;AudioVideo;
 Terminal=false
 EOF
     cp build_appdir/ilham-download-manager.desktop build_appdir/usr/share/applications/
     cat > build_appdir/AppRun <<'EOF'
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "${0}")")"
-export PATH="$HERE/usr/bin:$HERE/usr/bin/bin:$PATH"
+export PATH="$HERE/usr/bin:$PATH"
 exec "$HERE/usr/bin/IlhamDownloadManager" "$@"
 EOF
     chmod +x build_appdir/AppRun
@@ -93,9 +75,8 @@ EOF
     rm -rf build_appdir
 fi
 
-rm -rf build __pycache__
 echo ""
-echo "============================================"
-echo "  BUILD COMPLETE!"
-echo "  Output: installer_output/"
-echo "============================================"
+echo "==================================================================="
+echo "  BUILD COMPLETE! Outputs in installer_output/:"
+ls -lh installer_output/
+echo "==================================================================="

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Ilham Download Manager",
   "description": "Download videos, images, audio, documents, and any files from websites via Ilham Download Manager",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "permissions": [
     "activeTab",
     "cookies",

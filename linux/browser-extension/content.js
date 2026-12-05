@@ -427,7 +427,7 @@
     qualityPanel.id = 'idm-quality-panel';
     qualityPanel.innerHTML = `
       <div class="idm-panel-header">
-        <span>⬇️ Ilham Download Manager <small style="opacity:0.88;color:#FDE68A;font-weight:700;margin-left:4px;">Version 1.0.2</small></span>
+        <span>⬇️ Ilham Download Manager <small style="opacity:0.88;color:#FDE68A;font-weight:700;margin-left:4px;">Version 1.0.3</small></span>
         <button class="idm-close-btn">&times;</button>
       </div>
       <div class="idm-format-bar">

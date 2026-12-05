@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ilham Download Manager</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sapphire-Gold Luxury Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge">
+          <img src="assets/mascot_badge.png" alt="Ilham Mascot" />
+        </div>
+        <div class="brand-meta">
+          <div class="brand-title-row">
+            <span class="brand-title" data-i18n="app_title">Ilham Download Manager</span>
+            <span class="version-pill" id="appVersionPill">v1.0.3</span>
+          </div>
+          <div class="brand-sub" data-i18n="app_subtitle">Rust Native Engine • Multi-Segment &amp; Media Downloader</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="engine-chip" id="engineStatusChip">
+          <span class="engine-dot" id="engineDot"></span>
+          <span id="engineChipText" data-i18n="status_ready">Engine Ready</span>
+        </div>
+        <button class="btn-header" id="btnHeaderExt" title="Open Browser Extension Folder">
+          <span>🧩</span>
+          <span data-i18n="btn_ext_folder">Extension</span>
+        </button>
+        <button class="btn-header" id="btnHeaderSettings">
+          <span>⚙</span>
+          <span data-i18n="btn_settings">Settings</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- Auto-Download Engine Banner (only visible while installing or if missing/error) -->
+      <section class="engine-banner hidden" id="engineBanner">
+        <div class="engine-banner-left">
+          <div class="engine-banner-title" id="engineBannerText">Downloading yt-dlp…</div>
+          <div class="engine-banner-bar">
+            <div class="engine-banner-fill" id="engineBannerFill"></div>
+          </div>
+        </div>
+        <button class="btn btn-gold btn-sm hidden" id="btnEngineAction" data-i18n="eng_install_now">Install Engine</button>
+      </section>
+
+      <!-- URL Input & Quick Controls -->
+      <section class="url-card">
+        <div class="url-row">
+          <div class="url-input-wrap">
+            <input
+              type="text"
+              id="urlInput"
+              class="url-input"
+              data-i18n-placeholder="url_placeholder"
+              placeholder="Paste video, image, audio, or direct file URL here…"
+              autocomplete="off"
+            />
+          </div>
+          <button class="btn btn-soft" id="btnPaste" data-i18n="btn_paste">Paste</button>
+          <button class="btn btn-primary" id="btnQuickDownload">
+            <span>⬇</span>
+            <span data-i18n="btn_download">Download</span>
+          </button>
+        </div>
+
+        <div class="url-controls">
+          <div class="quick-selects">
+            <label class="select-group">
+              <span data-i18n="cfm_quality">Quality</span>
+              <select id="quickQuality" class="field-select"></select>
+            </label>
+            <label class="select-group">
+              <span data-i18n="cfm_format">Format</span>
+              <select id="quickFormat" class="field-select"></select>
+            </label>
+          </div>
+          <div class="dl-stats">
+            <span id="cookiesBadge"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Main Tabs Panel (Active Downloads & History) -->
+      <section class="panel-card">
+        <div class="panel-header">
+          <div class="tabs">
+            <button class="tab-btn active" id="tabBtnActive" data-tab="active">
+              <span data-i18n="tab_active">Active Downloads</span>
+              <span class="tab-count" id="activeCountBadge">0</span>
+            </button>
+            <button class="tab-btn" id="tabBtnHistory" data-tab="history">
+              <span data-i18n="tab_history">History</span>
+              <span class="tab-count" id="historyCountBadge">0</span>
+            </button>
+          </div>
+
+          <div id="activeToolbarActions">
+            <button class="btn btn-soft btn-sm" id="btnClearFinished" data-i18n="btn_clear_finished">Clear Finished</button>
+          </div>
+          <div id="historyToolbarActions" class="hidden">
+            <button class="btn btn-danger-soft btn-sm" id="btnClearHistory" data-i18n="btn_clear_history">Clear History</button>
+          </div>
+        </div>
+
+        <!-- Active Downloads Tab -->
+        <div class="tab-pane" id="paneActive">
+          <div class="list-scroll" id="downloadsList"></div>
+        </div>
+
+        <!-- History Tab -->
+        <div class="tab-pane hidden" id="paneHistory">
+          <div class="history-toolbar">
+            <input
+              type="text"
+              id="historySearch"
+              class="search-input"
+              data-i18n-placeholder="search_history"
+              placeholder="Search history by title, URL, or format…"
+            />
+            <div class="filter-pills" id="historyFilters">
+              <button class="pill active" data-cat="all" data-i18n="filter_all">All</button>
+              <button class="pill" data-cat="video" data-i18n="filter_video">Video</button>
+              <button class="pill" data-cat="image" data-i18n="filter_image">Image</button>
+              <button class="pill" data-cat="audio" data-i18n="filter_audio">Audio</button>
+              <button class="pill" data-cat="document" data-i18n="filter_document">Document</button>
+              <button class="pill" data-cat="archive" data-i18n="filter_archive">Archive</button>
+              <button class="pill" data-cat="file" data-i18n="filter_file">File</button>
+            </div>
+          </div>
+          <div class="list-scroll" id="historyList"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- IDM Confirm Download Modal -->
+  <div class="modal-backdrop hidden" id="confirmModalBackdrop">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title" data-i18n="cfm_title">Confirm Download</div>
+          <div class="modal-sub" data-i18n="cfm_subtitle">Review file details and save location before starting</div>
+        </div>
+        <button class="modal-close" id="btnCloseConfirm" aria-label="Close">×</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="info-strip" id="confirmProbeStrip">
+          <span id="confirmProbeInfo" data-i18n="cfm_probing">Inspecting link metadata…</span>
+          <span class="cat-badge" id="confirmCatBadge">VIDEO</span>
+        </div>
+
+        <div class="field-col">
+          <label class="field-label" data-i18n="cfm_url">Source URL</label>
+          <input type="text" id="cfmUrl" class="field-input" readonly />
+        </div>
+
+        <div class="field-col">
+          <label class="field-label" data-i18n="cfm_filename">File Name</label>
+          <input type="text" id="cfmFilename" class="field-input" />
+        </div>
+
+        <div class="field-col">
+          <label class="field-label" data-i18n="cfm_folder">Save Location</label>
+          <div class="folder-row">
+            <input type="text" id="cfmFolder" class="field-input" />
+            <button class="btn btn-soft" id="btnCfmBrowse" data-i18n="cfm_browse">Browse…</button>
+          </div>
+        </div>
+
+        <div class="settings-grid-2" id="cfmMediaOptionsRow">
+          <div class="field-col" id="cfmQualityWrap">
+            <label class="field-label" data-i18n="cfm_quality">Quality</label>
+            <select id="cfmQuality" class="field-select"></select>
+          </div>
+          <div class="field-col" id="cfmFormatWrap">
+            <label class="field-label" data-i18n="cfm_format">Format</label>
+            <select id="cfmFormat" class="field-select"></select>
+          </div>
+        </div>
+
+        <div class="field-col" id="cfmBrowserWrap">
+          <label class="field-label" data-i18n="cfm_browser">Browser Cookies</label>
+          <select id="cfmBrowser" class="field-select"></select>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button class="btn btn-soft" id="btnCancelConfirm" data-i18n="act_cancel">Cancel</button>
+        <button class="btn btn-primary" id="btnStartConfirm" data-i18n="cfm_start">Start Download</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- IDM Live Progress Modal -->
+  <div class="modal-backdrop hidden" id="progressModalBackdrop">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <div style="min-width:0;flex:1;">
+          <div class="modal-title" data-i18n="prg_title">Download Progress</div>
+          <div class="modal-sub" id="prgFileTitle" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">—</div>
+        </div>
+        <button class="modal-close" id="btnCloseProgress" aria-label="Close">×</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="prg-hero">
+          <div class="prg-percent" id="prgPercent">0%</div>
+          <span class="status-badge downloading" id="prgStatusBadge">Downloading</span>
+        </div>
+
+        <div class="progress-track" style="height:10px;">
+          <div class="progress-fill active" id="prgBar" style="width:0%;"></div>
+        </div>
+
+        <div class="prg-stats-grid">
+          <div class="stat-box">
+            <div class="stat-box-label" data-i18n="prg_transferred">Transferred</div>
+            <div class="stat-box-val" id="prgTransferred">0 B</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-box-label" data-i18n="prg_speed">Speed</div>
+            <div class="stat-box-val" id="prgSpeed">—</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-box-label" data-i18n="prg_eta">Remaining</div>
+            <div class="stat-box-val" id="prgEta">—</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-box-label" data-i18n="prg_elapsed">Elapsed</div>
+            <div class="stat-box-val" id="prgElapsed">00:00</div>
+          </div>
+        </div>
+
+        <div class="info-strip" id="prgStreamStrip">
+          <span id="prgStreamInfo">—</span>
+        </div>
+        <div class="dl-error-text hidden" id="prgErrorBox"></div>
+      </div>
+
+      <div class="modal-footer" id="prgActionsFooter">
+        <button class="btn btn-soft" id="btnPrgPause" data-i18n="act_pause">Pause</button>
+        <button class="btn btn-primary hidden" id="btnPrgResume" data-i18n="act_resume">Resume</button>
+        <button class="btn btn-primary hidden" id="btnPrgOpen" data-i18n="act_open">Open</button>
+        <button class="btn btn-soft hidden" id="btnPrgFolder" data-i18n="act_folder">Folder</button>
+        <button class="btn btn-danger-soft" id="btnPrgCancel" data-i18n="act_cancel">Cancel</button>
+        <button class="btn btn-soft" id="btnPrgHide" data-i18n="prg_close">Hide</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop hidden" id="settingsModalBackdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <div class="modal-title" data-i18n="set_title">Settings</div>
+          <div class="modal-sub" data-i18n="set_subtitle">Customize language, appearance, engine &amp; download defaults</div>
+        </div>
+        <button class="modal-close" id="btnCloseSettings" aria-label="Close">×</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Language & Appearance (Clean top-aligned 2-col grid) -->
+        <div class="settings-card">
+          <div class="settings-card-title" data-i18n="set_sec_lang">Language &amp; Appearance</div>
+          <div class="settings-grid-2">
+            <div class="field-col">
+              <label class="field-label" data-i18n="set_lang">Interface Language</label>
+              <select id="setLang" class="field-select">
+                <option value="en">English</option>
+                <option value="id">Bahasa Indonesia</option>
+                <option value="ja">日本語</option>
+                <option value="es">Español</option>
+              </select>
+              <div class="field-hint" data-i18n="set_lang_hint">Applies immediately across Desktop App &amp; Browser Extension</div>
+            </div>
+            <div class="field-col">
+              <label class="field-label" data-i18n="set_theme">Color Theme</label>
+              <div class="segmented" id="themeSegmented">
+                <button type="button" class="seg-btn active" data-theme-val="Light" data-i18n="set_theme_light">Light</button>
+                <button type="button" class="seg-btn" data-theme-val="Dark" data-i18n="set_theme_dark">Dark</button>
+                <button type="button" class="seg-btn" data-theme-val="System" data-i18n="set_theme_system">System</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Download Defaults & Acceleration -->
+        <div class="settings-card">
+          <div class="settings-card-title" data-i18n="set_sec_dl">Download Defaults &amp; Acceleration</div>
+          <div class="field-col">
+            <label class="field-label" data-i18n="set_folder">Default Save Folder</label>
+            <div class="folder-row">
+              <input type="text" id="setFolder" class="field-input" />
+              <button type="button" class="btn btn-soft" id="btnSetBrowse" data-i18n="cfm_browse">Browse…</button>
+            </div>
+          </div>
+
+          <div class="settings-grid-2">
+            <div class="field-col">
+              <label class="field-label" data-i18n="set_quality">Default Video Quality</label>
+              <select id="setQuality" class="field-select"></select>
+            </div>
+            <div class="field-col">
+              <label class="field-label" data-i18n="set_format">Default Video Format</label>
+              <select id="setFormat" class="field-select"></select>
+            </div>
+          </div>
+
+          <div class="settings-grid-2">
+            <div class="field-col">
+              <label class="field-label" data-i18n="set_segments">Parallel Connections (Direct HTTP)</label>
+              <select id="setSegments" class="field-select">
+                <option value="1">1x (Single Stream)</option>
+                <option value="2">2x Parallel</option>
+                <option value="4">4x Parallel (Recommended)</option>
+                <option value="6">6x Parallel</option>
+                <option value="8">8x Parallel (Max Speed)</option>
+              </select>
+              <div class="field-hint" data-i18n="set_segments_hint">Higher values accelerate large direct files via multi-segment Rust I/O</div>
+            </div>
+            <div class="field-col">
+              <label class="field-label" data-i18n="set_browser">Browser Cookie Profile</label>
+              <select id="setBrowser" class="field-select"></select>
+              <div class="field-hint" id="setCookieStatus"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Behavior & Integration -->
+        <div class="settings-card">
+          <div class="settings-card-title" data-i18n="set_sec_behavior">Behavior &amp; Integration</div>
+          <div class="toggle-list">
+            <label class="toggle-row">
+              <span data-i18n="set_startup">Launch automatically on desktop login (XDG Autostart)</span>
+              <span class="switch"><input type="checkbox" id="setStartup" /><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row">
+              <span data-i18n="set_tray">Minimize to system tray when closing window</span>
+              <span class="switch"><input type="checkbox" id="setTray" /><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row">
+              <span data-i18n="set_sound">Play completion chime when download finishes</span>
+              <span class="switch"><input type="checkbox" id="setSound" /><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row">
+              <span data-i18n="set_save_history">Save completed downloads to History</span>
+              <span class="switch"><input type="checkbox" id="setSaveHistory" /><span class="slider"></span></span>
+            </label>
+            <label class="toggle-row">
+              <span data-i18n="set_auto_idm">Show confirmation popup on browser download</span>
+              <span class="switch"><input type="checkbox" id="setAutoIdm" /><span class="slider"></span></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Engine Status & Update -->
+        <div class="settings-card">
+          <div class="settings-card-title" data-i18n="set_sec_engine">Media Engine (yt-dlp &amp; FFmpeg)</div>
+          <div class="engine-row">
+            <div class="engine-pills">
+              <span class="status-badge" id="setYtdlpPill">yt-dlp</span>
+              <span class="status-badge" id="setFfmpegPill">FFmpeg</span>
+            </div>
+            <button type="button" class="btn btn-soft btn-sm" id="btnUpdateEngine" data-i18n="set_engine_update">Update / Reinstall Engine</button>
+          </div>
+        </div>
+
+        <!-- Utilities 2x2 Grid (Never Clipped!) -->
+        <div class="settings-card">
+          <div class="settings-card-title" data-i18n="set_sec_utils">Utilities &amp; Data Management</div>
+          <div class="utils-grid">
+            <button type="button" class="btn btn-soft" id="btnUtilData">📁 <span data-i18n="set_open_data">Open Data Folder</span></button>
+            <button type="button" class="btn btn-soft" id="btnUtilExt">🧩 <span data-i18n="set_open_ext">Extension Folder</span></button>
+            <button type="button" class="btn btn-soft" id="btnUtilCookies">🔑 <span data-i18n="set_clear_cookies">Clear Cookies</span></button>
+            <button type="button" class="btn btn-danger-soft" id="btnUtilReset">↺ <span data-i18n="set_reset">Reset Defaults</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn btn-soft" id="btnCancelSettings" data-i18n="act_cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btnSaveSettings" data-i18n="set_save">Save Changes</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

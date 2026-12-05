@@ -1,59 +1,81 @@
 ================================================================
-  ILHAM DOWNLOAD MANAGER v1.0.2 (LINUX) - INSTALLATION & GUIDE
+  ILHAM DOWNLOAD MANAGER v1.0.3 - LINUX RUST EDITION GUIDE
 ================================================================
 
-Universal desktop download manager for Linux (YouTube/social
-videos up to 4K H.264, Audio, Images, PDF, ZIP, and any file).
-Includes an integrated local backend server (Port 5000).
+Ultra-lightweight Rust + Tauri 2 desktop download manager for
+Linux x86_64 / amd64 (YouTube & social videos up to 4K H.264,
+1x-8x multi-segment parallel direct HTTP files, pure-Rust image
+conversion, audio, documents, archives, and any web file).
+
+Includes an integrated native Rust local API server (Port 5000)
+and automatic first-run setup for yt-dlp & FFmpeg — no Python,
+virtual environment, or manual terminal setup required.
 
 
 ----------------------------------------------------------------
 1. INSTALLING ON LINUX
 ----------------------------------------------------------------
-Option A — Debian / Ubuntu Package (.deb):
-  sudo apt install ./ilham-download-manager_1.0.2_amd64.deb
+A. Ubuntu / Debian / Linux Mint / Pop!_OS (.deb):
+   sudo apt install ./ilham-download-manager_1.0.3_amd64.deb
+   Then launch "Ilham Download Manager" from your Applications menu
+   or run: ilham-download-manager
 
-Option B — Portable AppImage (Most Linux Distros):
-  chmod +x IlhamDownloadManager-1.0.2-x86_64.AppImage
-  ./IlhamDownloadManager-1.0.2-x86_64.AppImage
+B. Universal Distros — Fedora, Arch, Ubuntu, openSUSE (.AppImage):
+   chmod +x IlhamDownloadManager-1.0.3-x86_64.AppImage
+   ./IlhamDownloadManager-1.0.3-x86_64.AppImage
 
-Option C — Auto-Installer from Source:
-  chmod +x install.sh start.sh
-  ./install.sh
-  ./start.sh
+C. Portable Archive (.tar.gz):
+   tar -xzf IlhamDownloadManager_v1.0.3_Linux_x86_64.tar.gz
+   cd IlhamDownloadManager
+   ./IlhamDownloadManager
+
+On first launch, yt-dlp and FFmpeg (if not already installed on your
+system) are downloaded automatically into:
+  ~/.local/share/IlhamDownloadManager/bin/
+Direct HTTP file and image downloads work immediately!
 
 
 ----------------------------------------------------------------
-2. INSTALLING THE BROWSER EXTENSION (CHROME / BRAVE / EDGE)
+2. INSTALLING THE BROWSER EXTENSION (CHROME / BRAVE / EDGE / CHROMIUM)
 ----------------------------------------------------------------
 1. Open your browser's Extensions page:
    - Google Chrome :  chrome://extensions
    - Brave Browser :  brave://extensions
    - Microsoft Edge:  edge://extensions
    - Chromium      :  chromium://extensions
-2. Enable "Developer mode" (top-right toggle).
-3. Click "Load unpacked" and choose the "browser-extension" folder
-   from your package or right-click the System Tray icon ->
-   "Open Extension Folder" (or /opt/ilham-download-manager/browser-extension).
+2. Turn ON "Developer mode" (top-right toggle).
+3. Click "Load unpacked" and choose the "browser-extension" folder:
+   - Debian/Ubuntu .deb: /opt/ilham-download-manager/browser-extension
+   - Or click "Extension" in the app header / System Tray -> "Open Extension Folder".
 4. Pin the Ilham Download Manager icon in your browser toolbar.
 
 
 ----------------------------------------------------------------
-3. WHAT'S NEW & USAGE NOTES (v1.0.2)
+3. WHAT'S NEW IN v1.0.3 (LINUX RUST EDITION)
 ----------------------------------------------------------------
-- Language & Settings: Defaults to English; open Settings to switch
-  to Bahasa Indonesia, Japanese, or Spanish, adjust theme
-  (Light/Dark/System), sound effects, history logging, tray close
-  behavior, and Linux autostart (~/.config/autostart/).
-- Download History: Browse completed downloads in the History tab
-  with live search, category filter, Open File, Reveal in Folder,
-  Redownload Again, and Clear History.
-- Draggable Popup Button: Press and hold on the floating browser
-  download button to drag it away from player controls.
-- Dismiss Pending Prompts: Unconfirmed "Waiting for save location"
-  entries can be removed with [x] or Clear in the extension popup.
-- Data & Config Directory:
-  ~/.local/share/IlhamDownloadManager/ (settings, history, queue, cookies)
-- System Tray & Sound:
-  Uses AppIndicator/GTK tray support and non-blocking PipeWire
-  (pw-play), PulseAudio (paplay), ALSA (aplay), or FFplay chimes.
+- Native Rust + Tauri 2 Rewrite (~15x Smaller):
+  Replaced the heavy Python/Tkinter bundle with a tiny compiled Rust
+  binary using native WebKitGTK (~5-6 MB installer).
+- Multi-Segment Parallel HTTP Engine (up to 8x Connections):
+  Accelerates large direct files with parallel byte-range streams,
+  exact .part.meta.json resume recovery, and single-stream fallback.
+- Auto-Managed Media Engine:
+  Automatically fetches yt-dlp, FFmpeg (if missing from PATH), and
+  Deno (if no node/deno/bun/quickjs is installed) with one-click
+  Updates in Settings.
+- Native Linux Desktop Integration:
+  XDG data/config paths (~/.local/share/IlhamDownloadManager),
+  XDG Autostart (~/.config/autostart/), native/Flatpak/Snap browser
+  detection, xdg-open file launch, and DBus FileManager1 file reveal.
+
+
+----------------------------------------------------------------
+4. TROUBLESHOOTING
+----------------------------------------------------------------
+- Extension shows "Server offline":
+  Make sure Ilham Download Manager is running (check System Tray).
+- AppImage won't start on Ubuntu 24.04+:
+  Install FUSE 2: sudo apt install libfuse2t64
+  (or use the native .deb package instead).
+- Uninstall (.deb):
+  sudo apt remove ilham-download-manager
