@@ -40,7 +40,6 @@ which = "7"
 winreg = "0.52"
 
 [profile.release]
-panic = "abort"
 codegen-units = 1
 lto = true
 opt-level = "s"

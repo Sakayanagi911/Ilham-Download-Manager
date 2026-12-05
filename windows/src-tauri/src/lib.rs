@@ -106,7 +106,7 @@ fn cmd_create_prompt_from_url(
 }
 
 #[tauri::command]
-fn cmd_confirm_download(
+async fn cmd_confirm_download(
     state: State<'_, Arc<AppState>>,
     payload: PromptPayload,
 ) -> Result<DownloadRecord, String> {
@@ -277,7 +277,7 @@ fn cmd_pause_download(state: State<'_, Arc<AppState>>, id: u64) {
 }
 
 #[tauri::command]
-fn cmd_resume_download(state: State<'_, Arc<AppState>>, id: u64) {
+async fn cmd_resume_download(state: State<'_, Arc<AppState>>, id: u64) {
     if state.get_download(id).is_some() {
         downloader::spawn_download(state.inner().clone(), id, true);
     }
@@ -394,8 +394,20 @@ fn cmd_get_tools_status(state: State<'_, Arc<AppState>>) -> ToolsStatus {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let data_dir = paths::data_dir();
+    let log_path = data_dir.join("crash.log");
+    std::panic::set_hook(Box::new(move |info| {
+        let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+        let entry = format!("[{ts}] PANIC: {info}\n");
+        let _ = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, entry.as_bytes()));
+    }));
+
     let start_minimized = std::env::args().any(|a| a == "--minimized" || a == "-m");
-    let app_state = AppState::new(paths::data_dir());
+    let app_state = AppState::new(data_dir);
     tools::refresh_tools_status(&app_state);
 
     let state_setup = app_state.clone();

@@ -160,7 +160,7 @@ impl AppState {
 
     pub fn insert_download(&self, mut rec: DownloadRecord) -> DownloadRecord {
         let id = {
-            let mut nid = self.next_id.lock().unwrap();
+            let mut nid = self.next_id.lock().unwrap_or_else(|e| e.into_inner());
             let current = *nid;
             *nid += 1;
             current

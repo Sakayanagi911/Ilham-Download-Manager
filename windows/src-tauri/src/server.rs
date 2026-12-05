@@ -553,4 +553,90 @@ mod tests {
         srv.abort();
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }
+
+    #[tokio::test]
+    async fn test_spawn_download_from_non_tokio_thread_succeeds() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "idm_dl_test_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let save_dir = tmp_dir.join("downloads");
+        std::fs::create_dir_all(&save_dir).unwrap();
+
+        let payload = vec![0x5Au8; 16 * 1024];
+        let payload_c = payload.clone();
+        let file_app = Router::new().route(
+            "/sample.bin",
+            get(move || {
+                let bytes = payload_c.clone();
+                async move { bytes }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            let _ = axum::serve(listener, file_app).await;
+        });
+
+        let state = AppState::new(tmp_dir.clone());
+        let rec = state.insert_download(DownloadRecord {
+            id: 0,
+            url: format!("http://{addr}/sample.bin"),
+            media_url: String::new(),
+            title: "sample.bin".to_string(),
+            page_title: String::new(),
+            referer: String::new(),
+            user_agent: String::new(),
+            quality: "Best (1080p)".to_string(),
+            format: "Original".to_string(),
+            browser: "None".to_string(),
+            save_folder: save_dir.to_string_lossy().to_string(),
+            custom_filename: "sample".to_string(),
+            category: "file".to_string(),
+            detected_ext: "bin".to_string(),
+            category_locked: true,
+            status: "queued".to_string(),
+            percent: 0.0,
+            speed: String::new(),
+            eta: String::new(),
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            stream_info: String::new(),
+            error: String::new(),
+            output_path: String::new(),
+            resumable: false,
+            segments: 4,
+            created_at: String::new(),
+        });
+
+        // Call spawn_download from a plain OS thread (outside Tokio runtime!)
+        // to prove it never panics like a sync Tauri command would.
+        let state_bg = state.clone();
+        let dl_id = rec.id;
+        std::thread::spawn(move || {
+            downloader::spawn_download(state_bg, dl_id, false);
+        })
+        .join()
+        .expect("spawn_download panicked on non-Tokio thread!");
+
+        let mut completed = false;
+        for _ in 0..60 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if let Some(cur) = state.get_download(dl_id) {
+                if cur.status == "completed" {
+                    let disk = std::fs::read(&cur.output_path).unwrap();
+                    assert_eq!(disk, payload);
+                    completed = true;
+                    break;
+                }
+                if cur.status == "error" {
+                    panic!("Download failed unexpectedly: {}", cur.error);
+                }
+            }
+        }
+        assert!(completed, "Download did not complete in time");
+
+        srv.abort();
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
 }

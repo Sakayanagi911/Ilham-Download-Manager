@@ -423,6 +423,8 @@ async fn probe_with_ytdlp(
     user_agent: &str,
 ) -> Option<ProbeResult> {
     let mut cmd = tokio::process::Command::new(ytdlp_path);
+    cmd.env("PYTHONUTF8", "1")
+        .env("PYTHONIOENCODING", "utf-8");
     cmd.args([
         "--dump-single-json",
         "--no-playlist",
@@ -509,10 +511,16 @@ pub fn spawn_download(state: Arc<AppState>, id: u64, is_resume: bool) {
         rec.eta.clear();
     });
 
-    tokio::spawn(async move {
-        run_download_task(state.clone(), id, ctrl, is_resume).await;
-        state.clear_control(id);
-    });
+    let state_task = state.clone();
+    let fut = async move {
+        run_download_task(state_task.clone(), id, ctrl, is_resume).await;
+        state_task.clear_control(id);
+    };
+    if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        handle.spawn(fut);
+    } else {
+        tauri::async_runtime::spawn(fut);
+    }
 }
 
 fn should_use_ytdlp(rec: &DownloadRecord) -> bool {
@@ -746,7 +754,7 @@ async fn run_direct_http_download(
         };
     });
 
-    let result = if use_multi {
+    let mut result = if use_multi {
         download_multi_segment(
             state,
             id,
@@ -776,6 +784,27 @@ async fn run_direct_http_download(
         )
         .await
     };
+
+    // Automatic single-stream fallback if CDN rejects parallel Range connections
+    if use_multi && matches!(result, Err(TransferStop::Error(_))) && !ctrl.is_paused() && !ctrl.is_cancelled() {
+        let _ = fs::remove_file(&meta_path);
+        state.update_download_progress(id, |r| {
+            r.stream_info = "Rust Native HTTP (Fallback)".to_string();
+        });
+        result = download_single_stream(
+            state,
+            id,
+            &client,
+            &target_url,
+            &headers,
+            &part_path,
+            total_bytes,
+            accept_ranges,
+            false,
+            ctrl.clone(),
+        )
+        .await;
+    }
 
     match result {
         Ok(()) => {
@@ -919,9 +948,9 @@ async fn download_multi_segment(
                 .await
                 .map_err(|e| TransferStop::Error(format!("Segment request failed: {e}")))?;
 
-            if !(resp.status().is_success() || resp.status().as_u16() == 206) {
+            if resp.status().as_u16() != 206 {
                 return Err(TransferStop::Error(format!(
-                    "Segment HTTP {}",
+                    "Server refused partial range (HTTP {})",
                     resp.status()
                 )));
             }
@@ -1350,6 +1379,8 @@ async fn execute_ytdlp_once(
     ctrl: Arc<ControlHandle>,
 ) -> Result<PathBuf, YtDlpStop> {
     let mut cmd = tokio::process::Command::new(ytdlp_path);
+    cmd.env("PYTHONUTF8", "1")
+        .env("PYTHONIOENCODING", "utf-8");
     cmd.args([
         "--no-simulate",
         "--newline",
@@ -1415,9 +1446,16 @@ async fn execute_ytdlp_once(
     let state_out = state.clone();
     let stdout_task = tokio::spawn(async move {
         let Some(out) = stdout else { return };
-        let mut lines = BufReader::new(out).lines();
+        let mut reader = BufReader::new(out);
+        let mut buf = Vec::with_capacity(512);
         let mut last_emit = Instant::now();
-        while let Ok(Some(line)) = lines.next_line().await {
+        loop {
+            buf.clear();
+            match reader.read_until(b'\n', &mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+            let line = String::from_utf8_lossy(&buf);
             let t = line.trim();
             if let Some(rest) = t.strip_prefix("IDM_FINAL|") {
                 let p = rest.trim().to_string();
@@ -1517,8 +1555,15 @@ async fn execute_ytdlp_once(
     let err_vec = error_lines.clone();
     let stderr_task = tokio::spawn(async move {
         let Some(err) = stderr else { return };
-        let mut lines = BufReader::new(err).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
+        let mut reader = BufReader::new(err);
+        let mut buf = Vec::with_capacity(512);
+        loop {
+            buf.clear();
+            match reader.read_until(b'\n', &mut buf).await {
+                Ok(0) | Err(_) => break,
+                Ok(_) => {}
+            }
+            let line = String::from_utf8_lossy(&buf);
             let t = line.trim();
             if t.is_empty() {
                 continue;
