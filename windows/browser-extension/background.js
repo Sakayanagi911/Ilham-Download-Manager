@@ -535,7 +535,7 @@ function registerContextMenus() {
 
 // Sync on install / browser startup
 chrome.runtime.onInstalled.addListener(() => {
-  console.log('Ilham Download Manager v1.0.2 installed!');
+  console.log('Ilham Download Manager v1.0.3 installed!');
   registerContextMenus();
   syncCookiesToServer(true);
 });

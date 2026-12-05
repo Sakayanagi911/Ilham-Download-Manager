@@ -1,10 +1,11 @@
-# Python & PyInstaller build artifacts (across root, windows/, and linux/)
+# Python, PyInstaller & Rust/Cargo build artifacts (across root, windows/, and linux/)
 **/__pycache__/
 __pycache__/
 *.pyc
 *.pyo
 **/.venv/
 **/venv/
+**/target/
 **/build/
 **/dist/
 **/installer_output/

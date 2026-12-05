@@ -1,10 +1,11 @@
 ; ═══════════════════════════════════════════════════════════
-;  Ilham Download Manager — Inno Setup Installer Script
+;  Ilham Download Manager v1.0.3 — Inno Setup Installer Script
+;  Rust + Tauri 2 Thin Installer Edition
 ;  Compile with Inno Setup 6+ :  iscc installer.iss
 ; ═══════════════════════════════════════════════════════════
 
 #define MyAppName "Ilham Download Manager"
-#define MyAppVersion "1.0.2"
+#define MyAppVersion "1.0.3"
 #define MyAppPublisher "Ilham"
 #define MyAppExeName "IlhamDownloadManager.exe"
 
@@ -19,7 +20,7 @@ DefaultGroupName={#MyAppName}
 OutputDir=installer_output
 OutputBaseFilename=IlhamDownloadManager_Setup_{#MyAppVersion}
 SetupIconFile=app_icon.ico
-Compression=lzma2
+Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=lowest
@@ -35,6 +36,11 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Create a Desktop shortcut"; GroupDescription: "Additional icons:"
 Name: "startuprun"; Description: "Run minimized at Windows startup"; GroupDescription: "Startup options:"; Flags: unchecked
+
+; Clean up legacy PyInstaller v1.0.x folders on upgrade while preserving user settings & history
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\bin"
 
 [Files]
 Source: "dist\IlhamDownloadManager\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -56,13 +62,4 @@ Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName} now"; Flags
 Type: filesandordirs; Name: "{localappdata}\IlhamDownloadManager"
 
 [Messages]
-FinishedLabel=Installation of {#MyAppName} v{#MyAppVersion} is complete!%n%nBrowser Extension Setup:%nTo connect Chrome, Brave, or Edge:%n1. Open Extensions page (chrome://extensions)%n2. Enable "Developer mode" (top-right toggle)%n3. Click "Load unpacked" and select this folder:%n%n  {app}\browser-extension%n%nThe app includes an integrated local server (Port 5000) and built-in FFmpeg — no Python or terminal setup needed!
-
-[Code]
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  if CurStep = ssPostInstall then
-  begin
-    ForceDirectories(ExpandConstant('{app}\bin'));
-  end;
-end;
+FinishedLabel=Installation of {#MyAppName} v{#MyAppVersion} (Rust Native Edition) is complete!%n%nOn first launch, yt-dlp and FFmpeg are downloaded automatically into your user data folder — direct HTTP & image downloads work immediately.%n%nBrowser Extension Setup (Chrome / Brave / Edge):%n1. Open Extensions page (chrome://extensions)%n2. Enable "Developer mode" (top-right toggle)%n3. Click "Load unpacked" and select:%n%n  {app}\browser-extension

@@ -1,0 +1,190 @@
+name: Build & Release Windows (Rust + Tauri 2)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Target GitHub Release tag (e.g. v1.0.3)"
+        required: false
+        default: "v1.0.3"
+      publish_release:
+        description: "Create or update GitHub Release"
+        type: boolean
+        required: false
+        default: true
+  push:
+    tags:
+      - "v*-win*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            windows/src-tauri/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('windows/src-tauri/Cargo.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Validate Frontend & Extension JS syntax
+        shell: pwsh
+        run: |
+          node --check windows/ui/i18n.js
+          node --check windows/ui/app.js
+          node --check windows/browser-extension/background.js
+          node --check windows/browser-extension/content.js
+          node --check windows/browser-extension/popup.js
+
+      - name: Run Rust unit & HTTP API tests
+        working-directory: windows/src-tauri
+        shell: pwsh
+        run: cargo test --verbose
+
+      - name: Build Rust + Tauri 2 release binary
+        working-directory: windows/src-tauri
+        shell: pwsh
+        run: cargo build --release
+
+      - name: Stage Windows distribution & verify binary size
+        shell: pwsh
+        run: |
+          $stage = "windows/dist/IlhamDownloadManager"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "windows/src-tauri/target/release/IlhamDownloadManager.exe" "$stage/IlhamDownloadManager.exe"
+          Copy-Item -Recurse "windows/browser-extension" "$stage/browser-extension"
+          Copy-Item "windows/README_INSTALL.txt" "$stage/README.txt"
+          Get-Item "$stage/IlhamDownloadManager.exe" | Select-Object Name, @{Name="SizeMB";Expression={[math]::Round($_.Length / 1MB, 2)}}
+
+      - name: Live runtime smoke test (Port 5000 /health, /status, /settings)
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path "windows/dist/IlhamDownloadManager/IlhamDownloadManager.exe"
+          $proc = Start-Process -FilePath $exe -ArgumentList "--minimized" -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 40; $i++) {
+            Start-Sleep -Milliseconds 500
+            try {
+              $health = Invoke-RestMethod -Uri "http://127.0.0.1:5000/health" -TimeoutSec 2
+              Write-Host ("HEALTH=" + ($health | ConvertTo-Json -Compress))
+              if ($health.status -eq "ok" -and $health.version -eq "1.0.3" -and $health.engine -eq "rust-tauri") {
+                $status = Invoke-RestMethod -Uri "http://127.0.0.1:5000/status" -TimeoutSec 2
+                $settings = Invoke-RestMethod -Uri "http://127.0.0.1:5000/settings" -TimeoutSec 2
+                Write-Host ("SETTINGS_LANG=" + $settings.settings.language)
+                $ok = $true
+                break
+              }
+            } catch {}
+          }
+          if (!$proc.HasExited) {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+          }
+          if (-not $ok) {
+            throw "Smoke test failed: Port 5000 /health did not respond with v1.0.3 rust-tauri"
+          }
+
+      - name: Compile Inno Setup Thin Installer & Release ZIP
+        shell: pwsh
+        run: |
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
+          if (-not $iscc) {
+            $candidates = @(
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+              "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
+            )
+            $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          Write-Host "Using ISCC: $iscc"
+          Push-Location windows
+          & $iscc installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+          Compress-Archive `
+            -Path "installer_output/IlhamDownloadManager_Setup_1.0.3.exe", "dist/IlhamDownloadManager/browser-extension", "dist/IlhamDownloadManager/README.txt" `
+            -DestinationPath "installer_output/IlhamDownloadManager_v1.0.3_Windows.zip" `
+            -Force
+          Get-ChildItem installer_output | Select-Object Name, @{Name="SizeMB";Expression={[math]::Round($_.Length / 1MB, 2)}}
+          Pop-Location
+
+      - name: Upload Windows build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ilham-download-manager-windows-v1.0.3
+          path: |
+            windows/installer_output/IlhamDownloadManager_Setup_1.0.3.exe
+            windows/installer_output/IlhamDownloadManager_v1.0.3_Windows.zip
+
+      - name: Publish GitHub Release (Windows v1.0.3)
+        if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.publish_release == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ github.event.inputs.release_tag }}
+        shell: pwsh
+        run: |
+          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } elseif ($env:GITHUB_REF -like "refs/tags/*") { $env:GITHUB_REF_NAME } else { "v1.0.3" }
+          $exeSize = [math]::Round((Get-Item "windows/dist/IlhamDownloadManager/IlhamDownloadManager.exe").Length / 1MB, 2)
+          $setupSize = [math]::Round((Get-Item "windows/installer_output/IlhamDownloadManager_Setup_1.0.3.exe").Length / 1MB, 2)
+          $zipSize = [math]::Round((Get-Item "windows/installer_output/IlhamDownloadManager_v1.0.3_Windows.zip").Length / 1MB, 2)
+
+          $lines = @(
+            "## ⬇️ Ilham Download Manager $tag — Windows Rust + Tauri 2 Edition",
+            "",
+            "Major performance & footprint upgrade for **Windows 10/11**: rewritten natively in **Rust + Tauri 2** as a **Thin Installer (~$setupSize MB)** — roughly **10x smaller** than the Python v1.0.2 bundle (~117 MB)!",
+            "",
+            "### ✨ What's New in $tag (Windows)",
+            ('- **Native Rust + Tauri 2 Engine:** Compiled Rust executable (`__EXE__ MB` standalone, `__SETUP__ MB` installer) powered by `Tokio`, `Axum`, `Reqwest`, and native Windows WebView2 — instant launch and ultra-low idle tray RAM.'),
+            ('- **Multi-Segment Parallel HTTP Downloads (`1x–8x`):** Accelerates large direct files (`ZIP`, `ISO`, `EXE`, `PDF`, direct media) with parallel HTTP byte-range workers and exact `.part.meta.json` resume recovery.'),
+            ('- **Auto-Managed `yt-dlp` & `FFmpeg` Engine:** Automatically downloads and updates the latest `yt-dlp.exe` and BtbN FFmpeg binaries into `%LOCALAPPDATA%\IlhamDownloadManager\bin\` on first launch (with live progress banner & one-click **Update / Reinstall Engine** in Settings). Direct HTTP & image downloads work immediately!'),
+            ('- **Pure-Rust Image Conversion:** Native image conversion to `PNG`, `JPG`, `WEBP`, `BMP`, `ICO`, and `GIF` with zero external libraries.'),
+            ('- **Seamless Upgrade from v1.0.2:** Automatically removes legacy PyInstaller folders (`_internal`, `bin`) while preserving your existing settings, download history, and synced cookies.'),
+            ('- **Full v1.0.2 Feature Parity:** English default + Indonesian / Japanese / Spanish, Light/Dark/System themes, Chibi Mascot UI, Download History with search & filters, draggable floating browser button, cookie sync, and zero stuck confirmation prompts.'),
+            "",
+            "---",
+            "",
+            "### 🪟 Windows Downloads",
+            ('- **`IlhamDownloadManager_Setup_1.0.3.exe`** (`__SETUP__ MB`) — One-click Windows Thin Installer (includes integrated Port 5000 Rust server, `README.txt`, and `browser-extension/`).'),
+            ('- **`IlhamDownloadManager_v1.0.3_Windows.zip`** (`__ZIP__ MB`) — Release bundle containing the installer, quick guide, and Manifest V3 browser extension.'),
+            "",
+            '> **Note:** For Linux packages (`.deb`, `.AppImage`, `.tar.gz`), see release **[v1.0.2](https://github.com/Sakayanagi911/Ilham-Download-Manager/releases/tag/v1.0.2)**.',
+            "",
+            "---",
+            "",
+            "### 🌐 Browser Extension Installation (Chrome / Brave / Edge)",
+            ('1. Open `chrome://extensions` (`brave://extensions` or `edge://extensions`).'),
+            ('2. Enable **Developer mode** (top-right toggle).'),
+            ('3. Click **Load unpacked** and select the `browser-extension` folder *(also accessible via Start Menu -> **Browser Extension Folder** or System Tray -> **Open Extension Folder**)*.')
+          )
+          $notes = ($lines -join "`n").Replace("__EXE__", "$exeSize").Replace("__SETUP__", "$setupSize").Replace("__ZIP__", "$zipSize")
+
+          $notes | Out-File -FilePath "$env:TEMP\relnotes_win.md" -Encoding utf8
+          $assets = @(
+            "windows/installer_output/IlhamDownloadManager_Setup_1.0.3.exe",
+            "windows/installer_output/IlhamDownloadManager_v1.0.3_Windows.zip"
+          )
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber
+            gh release edit $tag --title "Ilham Download Manager $tag (Windows Rust Edition)" --notes-file "$env:TEMP\relnotes_win.md"
+          } else {
+            gh release create $tag @assets --title "Ilham Download Manager $tag (Windows Rust Edition)" --notes-file "$env:TEMP\relnotes_win.md"
+          }
