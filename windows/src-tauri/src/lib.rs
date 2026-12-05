@@ -277,10 +277,11 @@ fn cmd_pause_download(state: State<'_, Arc<AppState>>, id: u64) {
 }
 
 #[tauri::command]
-async fn cmd_resume_download(state: State<'_, Arc<AppState>>, id: u64) {
+async fn cmd_resume_download(state: State<'_, Arc<AppState>>, id: u64) -> Result<(), String> {
     if state.get_download(id).is_some() {
         downloader::spawn_download(state.inner().clone(), id, true);
     }
+    Ok(())
 }
 
 #[tauri::command]
