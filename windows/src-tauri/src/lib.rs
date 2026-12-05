@@ -340,8 +340,8 @@ async fn cmd_pick_folder(initial_dir: Option<String>) -> Option<String> {
 }
 
 #[tauri::command]
-fn cmd_open_file(path: String) {
-    paths::open_target_path(&path);
+fn cmd_open_file(path: String) -> bool {
+    paths::open_target_path(&path)
 }
 
 #[tauri::command]

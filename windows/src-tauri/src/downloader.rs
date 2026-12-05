@@ -1447,6 +1447,12 @@ async fn execute_ytdlp_once(
     cookie_mode: &CookieMode,
     ctrl: Arc<ControlHandle>,
 ) -> Result<PathBuf, YtDlpStop> {
+    let started_at = std::time::SystemTime::now();
+    let final_marker_file = state
+        .data_dir
+        .join(format!("ytdlp_final_{}_{}.txt", id, uuid::Uuid::new_v4()));
+    let _ = fs::remove_file(&final_marker_file);
+
     let mut cmd = tokio::process::Command::new(ytdlp_path);
     cmd.env("PYTHONUTF8", "1")
         .env("PYTHONIOENCODING", "utf-8");
@@ -1473,6 +1479,9 @@ async fn execute_ytdlp_once(
         "--print",
         "after_move:IDM_FINAL|%(filepath)s",
     ]);
+    // Write lossless UTF-8 final filepath to disk so Windows CP1252 stdout never corrupts Unicode/Japanese/Emoji names
+    cmd.args(["--print-to-file", "after_move:%(filepath)s"])
+        .arg(&final_marker_file);
     apply_ytdlp_js_runtime_args(&mut cmd, &state.data_dir);
 
     if let Some(sort) = &spec.format_sort {
@@ -1610,9 +1619,13 @@ async fn execute_ytdlp_once(
                     r.speed.clear();
                     r.eta.clear();
                 });
-                if let Some(dest) = extract_quoted_path(t) {
-                    if let Ok(mut guard) = fp_out.lock() {
-                        *guard = dest;
+                if let Some(dest) = extract_quoted_path(t)
+                    .or_else(|| t.strip_prefix("[ExtractAudio] Destination:").map(|s| s.trim().to_string()))
+                {
+                    if !dest.is_empty() {
+                        if let Ok(mut guard) = fp_out.lock() {
+                            *guard = dest;
+                        }
                     }
                 }
             } else if let Some(dest) = t.strip_prefix("[download] Destination:") {
@@ -1671,6 +1684,9 @@ async fn execute_ytdlp_once(
     let _ = stdout_task.await;
     let _ = stderr_task.await;
 
+    let marker_path_str = read_last_existing_path_from_marker(&final_marker_file);
+    let _ = fs::remove_file(&final_marker_file);
+
     if ctrl.is_cancelled() {
         return Err(YtDlpStop::Cancelled);
     }
@@ -1679,9 +1695,20 @@ async fn execute_ytdlp_once(
     }
 
     if status.success() {
+        // 1. Prefer lossless UTF-8 path written by --print-to-file
+        if let Some(p) = marker_path_str {
+            return Ok(p);
+        }
+        // 2. Fallback to stdout-captured path if it exists on disk
         let captured = final_path.lock().map(|g| g.clone()).unwrap_or_default();
-        if !captured.is_empty() && Path::new(&captured).exists() {
+        if !captured.is_empty() && Path::new(&captured).is_file() {
             return Ok(PathBuf::from(captured));
+        }
+        // 3. Last resort: find the newest completed file created in save_dir during this run
+        if let Some(save_dir) = out_tmpl.parent() {
+            if let Some(found) = find_newest_downloaded_file(save_dir, started_at) {
+                return Ok(found);
+            }
         }
         return Ok(PathBuf::from(captured));
     }
@@ -1825,8 +1852,65 @@ fn convert_image_file(src_path: &Path, target_ext: &str) -> Result<PathBuf, Stri
     Ok(dst)
 }
 
+fn read_last_existing_path_from_marker(marker_file: &Path) -> Option<PathBuf> {
+    let raw = fs::read_to_string(marker_file).ok()?;
+    let mut fallback_non_empty: Option<PathBuf> = None;
+    for line in raw.lines().rev() {
+        let cleaned = line.trim().trim_start_matches('\u{feff}');
+        if cleaned.is_empty() {
+            continue;
+        }
+        let p = PathBuf::from(cleaned);
+        if p.is_file() {
+            return Some(p);
+        }
+        if fallback_non_empty.is_none() {
+            fallback_non_empty = Some(p);
+        }
+    }
+    fallback_non_empty.filter(|p| p.exists())
+}
+
+fn find_newest_downloaded_file(save_dir: &Path, started_at: std::time::SystemTime) -> Option<PathBuf> {
+    let cutoff = started_at
+        .checked_sub(Duration::from_secs(3))
+        .unwrap_or(std::time::UNIX_EPOCH);
+    let entries = fs::read_dir(save_dir).ok()?;
+    let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if name.ends_with(".part")
+            || name.ends_with(".ytdl")
+            || name.ends_with(".tmp")
+            || name.ends_with(".meta.json")
+        {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        let Ok(modified) = meta.modified() else { continue };
+        if modified < cutoff {
+            continue;
+        }
+        if best.as_ref().map(|(t, _)| modified > *t).unwrap_or(true) {
+            best = Some((modified, path));
+        }
+    }
+    best.map(|(_, p)| p)
+}
+
 fn mark_completed(state: &Arc<AppState>, id: u64, final_path: PathBuf, size_bytes: u64) {
-    let out_str = final_path.to_string_lossy().to_string();
+    let out_str = if final_path.exists() {
+        paths::normalize_path_string(&final_path)
+    } else {
+        final_path.to_string_lossy().to_string()
+    };
     let final_title = final_path
         .file_name()
         .map(|n| n.to_string_lossy().to_string())

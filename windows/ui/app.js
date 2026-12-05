@@ -827,7 +827,8 @@
       } else if (act === "remove") {
         await invoke("cmd_remove_download", { id });
       } else if (act === "open") {
-        await invoke("cmd_open_file", { path: rec.output_path });
+        const opened = await invoke("cmd_open_file", { path: rec.output_path });
+        if (opened === false) showToast(t("toast_file_missing"));
       } else if (act === "folder") {
         await invoke("cmd_reveal_file", {
           path: rec.output_path || "",
@@ -846,7 +847,8 @@
       if (!item) return;
 
       if (act === "open") {
-        await invoke("cmd_open_file", { path: item.output_path });
+        const opened = await invoke("cmd_open_file", { path: item.output_path });
+        if (opened === false) showToast(t("toast_file_missing"));
       } else if (act === "folder") {
         await invoke("cmd_reveal_file", {
           path: item.output_path || "",
@@ -890,9 +892,12 @@
     $("btnPrgCancel").addEventListener("click", () => {
       if (appState.progressModalId) invoke("cmd_cancel_download", { id: appState.progressModalId });
     });
-    $("btnPrgOpen").addEventListener("click", () => {
+    $("btnPrgOpen").addEventListener("click", async () => {
       const rec = (appState.downloads || []).find((d) => d.id === appState.progressModalId);
-      if (rec && rec.output_path) invoke("cmd_open_file", { path: rec.output_path });
+      if (rec && rec.output_path) {
+        const opened = await invoke("cmd_open_file", { path: rec.output_path });
+        if (opened === false) showToast(t("toast_file_missing"));
+      }
     });
     $("btnPrgFolder").addEventListener("click", () => {
       const rec = (appState.downloads || []).find((d) => d.id === appState.progressModalId);
