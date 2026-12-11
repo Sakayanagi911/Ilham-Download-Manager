@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$APP_DIR"
-VERSION="1.0.4"
+VERSION="1.0.5"
 ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 PKG_ROOT="$APP_DIR/build_deb"
 OUT_DIR="$APP_DIR/installer_output"
@@ -37,7 +37,7 @@ Version=1.0
 Type=Application
 Name=Ilham Download Manager
 GenericName=Download Manager
-Comment=Lightweight Rust + Tauri 2 Media & Multi-Segment Downloader (v1.0.4)
+Comment=Lightweight Rust + Tauri 2 Media & Multi-Segment Downloader (v1.0.5)
 Exec=/opt/ilham-download-manager/IlhamDownloadManager
 Icon=ilham-download-manager
 Terminal=false

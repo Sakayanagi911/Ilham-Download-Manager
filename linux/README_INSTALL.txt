@@ -1,5 +1,5 @@
 ================================================================
-  ILHAM DOWNLOAD MANAGER v1.0.4 - LINUX RUST EDITION GUIDE
+  ILHAM DOWNLOAD MANAGER v1.0.5 - LINUX RUST EDITION GUIDE
 ================================================================
 
 Ultra-lightweight Rust + Tauri 2 desktop download manager for
@@ -17,16 +17,16 @@ virtual environment, or manual terminal setup required.
 1. INSTALLING ON LINUX
 ----------------------------------------------------------------
 A. Ubuntu / Debian / Linux Mint / Pop!_OS (.deb):
-   sudo apt install ./ilham-download-manager_1.0.4_amd64.deb
+   sudo apt install ./ilham-download-manager_1.0.5_amd64.deb
    Then launch "Ilham Download Manager" from your Applications menu
    or run: ilham-download-manager
 
 B. Universal Distros — Fedora, Arch, Ubuntu, openSUSE (.AppImage):
-   chmod +x IlhamDownloadManager-1.0.4-x86_64.AppImage
-   ./IlhamDownloadManager-1.0.4-x86_64.AppImage
+   chmod +x IlhamDownloadManager-1.0.5-x86_64.AppImage
+   ./IlhamDownloadManager-1.0.5-x86_64.AppImage
 
 C. Portable Archive (.tar.gz):
-   tar -xzf IlhamDownloadManager_v1.0.4_Linux_x86_64.tar.gz
+   tar -xzf IlhamDownloadManager_v1.0.5_Linux_x86_64.tar.gz
    cd IlhamDownloadManager
    ./IlhamDownloadManager
 
@@ -54,28 +54,20 @@ Direct HTTP file and image downloads work immediately!
 
 
 ----------------------------------------------------------------
-3. WHAT'S NEW IN v1.0.4 (LINUX RUST EDITION)
+3. WHAT'S NEW IN v1.0.5 (LINUX RUST EDITION)
 ----------------------------------------------------------------
-- Instant-Start Pre-Probing & Speed Boost (up to 16x Parallel):
-  File & video metadata finishes probing BEFORE you click Start Download,
-  so transfers launch immediately using cached HTTP metadata or
-  yt-dlp --load-info-json, 8x default (up to 16x) parallel segments,
-  pooled HTTP/2 keep-alive, and 256 KB write buffers.
-- Strict Browser Download Redirection (No Duplicates):
-  Synchronous pause + filename commit hold + URL deduplication +
-  completed-file purge guarantee downloads route cleanly to Ilham DM.
-- Non-Obstructive YouTube & Video Hover Controls:
-  Skips YouTube feed hover-preview thumbnails (never blocks Mute/CC),
-  anchors universal video buttons top-left with hover-grace stability
-  and a 1-click hide (x) button, and places Shorts button top-left.
-- Exact Completed Filenames, Auto-Close on Open & Frozen Timer:
-  Displays exact saved disk filenames everywhere, auto-closes the
-  finished progress popup on clicking Open, and freezes elapsed time
-  immediately upon completion, pause, cancellation, or error.
-- Incognito / Private Window Support:
-  Full Manifest V3 spanning Incognito mode with isolated Incognito
-  cookie reading and strict zero-persistence privacy (never writes
-  Incognito cookies, queue entries, or history to disk).
+- Fixed 0% / Stalled Downloads (Direct HTTP & YouTube):
+  Dedicated HTTP/1.1 parallel segment client with read/chunk timeouts,
+  smart size-based segment scaling, immediate sibling-worker abort +
+  clean single-stream fallback, per-host redirect header rebuilding,
+  slim ~450 KB pre-probe info JSON, seamless in-flight pre-probe join,
+  ephemeral yt-dlp cookie snapshots, PYTHONUNBUFFERED=1, dual stdout+
+  stderr progress parsing, live UI safety sync, and clean Chromium
+  onDeterminingFilename release.
+- Includes all v1.0.4 features: non-obstructive YouTube/video hover
+  controls, zero-duplicate browser interception, exact completed
+  filenames + auto-close on Open, frozen elapsed timers, and full
+  Incognito / Private Window download support.
 
 
 ----------------------------------------------------------------

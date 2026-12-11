@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const APP_VERSION: &str = "1.0.4";
+pub const APP_VERSION: &str = "1.0.5";
 pub const DEFAULT_LANGUAGE: &str = "en";
 
 fn default_download_folder() -> String {

@@ -582,13 +582,14 @@ function cancelAndPurgeChromeDownload(id) {
   try {
     chrome.downloads.cancel(id, () => {
       void chrome.runtime.lastError;
-      releasePendingFilename(id, false);
+      // Always invoke suggest() after cancel so Chromium's onDeterminingFilename queue never stalls
+      releasePendingFilename(id, true);
       purgeIfCompletedAndErase(id);
       // Second safety sweep in case Chrome finished committing the file concurrently
       setTimeout(() => purgeIfCompletedAndErase(id), 450);
     });
   } catch {
-    releasePendingFilename(id, false);
+    releasePendingFilename(id, true);
   }
 }
 
@@ -702,7 +703,16 @@ if (chrome.downloads?.onCreated) {
           unmarkUrlIntercepted(targetUrl);
           setDownloadDecision(item.id, 'pass');
           releasePendingFilename(item.id, true);
+          await new Promise((r) => setTimeout(r, 50));
           await resumeChromeDownload(item.id);
+          setTimeout(() => {
+            chrome.downloads.search({ id: item.id }, (items) => {
+              void chrome.runtime.lastError;
+              if (items && items[0] && items[0].paused && items[0].state === 'in_progress') {
+                chrome.downloads.resume(item.id, () => void chrome.runtime.lastError);
+              }
+            });
+          }, 300);
         }
       }
     })();
@@ -724,7 +734,7 @@ function registerContextMenus() {
 
 // Sync on install / browser startup
 chrome.runtime.onInstalled.addListener(() => {
-  console.log('Ilham Download Manager v1.0.4 installed!');
+  console.log('Ilham Download Manager v1.0.5 installed!');
   registerContextMenus();
   syncCookiesToServer(true);
 });
@@ -844,7 +854,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             cookies_txt: cookiesTxt,
             incognito: isIncognito,
           }),
-        });
+        }, 4500);
         const data = await res.json();
         if (data && data.success) {
           lastHealthOkAt = Date.now();

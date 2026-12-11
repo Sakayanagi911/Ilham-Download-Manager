@@ -1,16 +1,13 @@
-# ⬇️ Ilham Download Manager `v1.0.4` — Linux Edition (Rust + Tauri 2)
+# ⬇️ Ilham Download Manager `v1.0.5` — Linux Edition (Rust + Tauri 2)
 
 This directory contains the native **Rust + Tauri 2** desktop application, Vanilla HTML/CSS/JS frontend, Manifest V3 browser extension, and Linux packaging scripts (`.deb`, `.AppImage`, `.tar.gz`) for **Linux `x86_64` / `amd64`**.
 
 > For full cross-platform documentation, API endpoints, and GitHub Releases, see the [main README](../README.md).
 
-## ✨ What's New in `v1.0.4` (Linux)
-- **Instant-Start Pre-Probing & Speed Optimization (`1x–16x`):** Background pre-probing reads HTTP metadata & `yt-dlp` info JSON *before* you click **Start Download**, launching transfers immediately via cached metadata / `--load-info-json` with a pooled HTTP/2 client, `8x` default (up to `16x`) parallel segments, and `256 KB` write buffers.
-- **Zero-Duplicate Browser Download Redirection:** Hardened interception using synchronous `downloads.pause`, `downloads.onDeterminingFilename` commit holding, URL deduplication, and completed-file purge (`removeFile` + `erase`).
-- **Non-Obstructive YouTube & Video Hover Controls:** Skips YouTube Home/Search/Feed hover previews so Mute/CC icons are never blocked; anchors universal player buttons at top-left (above the video when possible) with hover-grace stability and a 1-click `✕` hide button; defaults YouTube Shorts button to top-left.
-- **Exact Completed Filenames, Auto-Close on Open & Frozen Timer:** Always displays the exact saved filename on disk, automatically closes the finished progress modal on clicking **Open**, and stops the elapsed timer immediately on finish/pause/cancel/error.
-- **Incognito / Private Window Download Support:** Full `"incognito": "spanning"` extension support with isolated Incognito cookie-store reading, popup **Enable Incognito** helper, and strict privacy isolation (never writes Incognito cookies, queue entries, or history to `~/.local/share/IlhamDownloadManager`).
-- **Native Linux Desktop Integration:** XDG data & autostart (`~/.config/autostart/`), native/Flatpak/Snap browser detection, `xdg-open` file launching, and DBus `FileManager1.ShowItems` exact file reveal.
+## ✨ What's New in `v1.0.5` (Linux)
+- **Zero-Stall Multi-Segment HTTP & YouTube Engine:** Dedicated HTTP/1.1 parallel segment pool with `read_timeout` & per-chunk timeouts, smart size-based segment scaling, immediate sibling-worker abort + original-URL single-stream fallback, per-host cookie rebuilding after redirects, slim ~450 KB pre-probe `.info.json` (25× smaller), seamless in-flight pre-probe joining, ephemeral cookie snapshots (preventing `cookies.txt` locks), `PYTHONUNBUFFERED=1`, and dual `stdout`+`stderr` progress parsing.
+- **Always-Clickable Start, Live UI Safety Sync & Clean Extension Handoff:** Never disables Start Download during pre-probing, adds a 1.2s IPC safety sync, and releases Chromium `onDeterminingFilename` callbacks cleanly.
+- **Includes All `v1.0.4` Features & Native Linux Desktop Integration:** Non-obstructive YouTube/video hover overlays, zero-duplicate browser download redirection, exact completed filenames + auto-close on Open, frozen elapsed timers, Incognito / Private Window support, XDG Autostart, `xdg-open`, and DBus `FileManager1.ShowItems`.
 
 ## 🏗️ Build Locally (Linux)
 1. Install Rust (`rustup`) and Tauri 2 Linux dependencies:

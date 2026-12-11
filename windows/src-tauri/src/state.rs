@@ -85,6 +85,7 @@ pub struct AppState {
     pub tools_lock: tokio::sync::Mutex<()>,
     pub app_handle: Mutex<Option<AppHandle>>,
     pub http_client: reqwest::Client,
+    pub segment_client: reqwest::Client,
     pub probe_cache: Mutex<HashMap<String, CachedProbe>>,
     pub probe_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
@@ -102,13 +103,27 @@ impl AppState {
         let history = load_history_from_disk(&data_dir);
 
         let http_client = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(20))
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(16)
-            .pool_idle_timeout(Duration::from_secs(90))
+            .pool_idle_timeout(Duration::from_secs(60))
             .tcp_nodelay(true)
             .redirect(reqwest::redirect::Policy::limited(10))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
+
+        // Dedicated HTTP/1.1 client for multi-segment parallel downloads so each segment
+        // opens a real independent TCP stream (avoiding HTTP/2 single-socket head-of-line stalls).
+        let segment_client = reqwest::Client::builder()
+            .http1_only()
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(25))
+            .pool_max_idle_per_host(16)
+            .pool_idle_timeout(Duration::from_secs(60))
+            .tcp_nodelay(true)
+            .redirect(reqwest::redirect::Policy::limited(10))
+            .build()
+            .unwrap_or_else(|_| http_client.clone());
 
         Arc::new(Self {
             data_dir,
@@ -122,6 +137,7 @@ impl AppState {
             tools_lock: tokio::sync::Mutex::new(()),
             app_handle: Mutex::new(None),
             http_client,
+            segment_client,
             probe_cache: Mutex::new(HashMap::new()),
             probe_locks: Mutex::new(HashMap::new()),
         })

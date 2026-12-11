@@ -1,4 +1,4 @@
-// Ilham Download Manager v1.0.3 — Tauri 2 Vanilla JS Controller
+// Ilham Download Manager v1.0.5 — Tauri 2 Vanilla JS Controller
 (function () {
   "use strict";
 
@@ -42,7 +42,7 @@
   ];
 
   const appState = {
-    version: "1.0.4",
+    version: "1.0.5",
     settings: {
       download_folder: "",
       browser: "Auto (recommended)",
@@ -79,6 +79,7 @@
     progressModalId: null,
     progressStartTimes: {},
     progressEndTimes: {},
+    lastDownloadsEventAt: 0,
     selectedThemeDraft: "Light",
   };
 
@@ -570,17 +571,11 @@
     strip.classList.remove("ready");
     $("confirmProbeInfo").textContent = t("cfm_probing");
 
-    // Lock Start button briefly while file metadata pre-probe finishes so download starts instantaneously!
-    const startBtn = $("btnStartConfirm");
-    startBtn.disabled = true;
-    startBtn.textContent = t("cfm_reading_btn");
+    // Keep Start Download ALWAYS immediately clickable while background pre-probe populates size/title live
     clearTimeout(appState.probeUnlockTimer);
-    appState.probeUnlockTimer = setTimeout(() => {
-      if (appState.promptProbeSeq === seq) {
-        startBtn.disabled = false;
-        startBtn.textContent = t("cfm_start");
-      }
-    }, 6500);
+    const startBtn = $("btnStartConfirm");
+    startBtn.disabled = false;
+    startBtn.textContent = t("cfm_start");
 
     $("confirmModalBackdrop").classList.remove("hidden");
 
@@ -661,8 +656,15 @@
     await closeConfirmModal(false);
     const rec = await invoke("cmd_confirm_download", { payload: p });
     if (rec && rec.id) {
+      const idx = (appState.downloads || []).findIndex((d) => d.id === rec.id);
+      if (idx >= 0) {
+        appState.downloads[idx] = rec;
+      } else {
+        appState.downloads = [rec, ...(appState.downloads || [])];
+      }
       appState.progressStartTimes[rec.id] = rec.started_at_ms || Date.now();
       delete appState.progressEndTimes[rec.id];
+      renderDownloads();
       openProgressModal(rec.id);
     }
   }
@@ -1071,8 +1073,17 @@
       }
     });
 
-    // Elapsed clock ticker for Progress Modal (only ticks while download is actively running!)
-    setInterval(() => {
+    // Elapsed clock ticker + safety-net IPC sync while any download is active
+    setInterval(async () => {
+      const hasActive = (appState.downloads || []).some((d) => isActiveStatus(d.status));
+      if (hasActive && Date.now() - appState.lastDownloadsEventAt > 1200) {
+        try {
+          const fresh = await invoke("cmd_list_downloads");
+          if (Array.isArray(fresh)) {
+            syncDownloadsSnapshot(fresh);
+          }
+        } catch (_) {}
+      }
       if (!appState.progressModalId) return;
       const rec = (appState.downloads || []).find((d) => d.id === appState.progressModalId);
       if (rec && isActiveStatus(rec.status)) {
@@ -1089,26 +1100,31 @@
     }
   }
 
+  function syncDownloadsSnapshot(list) {
+    appState.lastDownloadsEventAt = Date.now();
+    appState.downloads = list;
+    for (const d of appState.downloads) {
+      if (d.started_at_ms && !appState.progressStartTimes[d.id]) {
+        appState.progressStartTimes[d.id] = d.started_at_ms;
+      }
+      if (!isActiveStatus(d.status)) {
+        if (d.finished_at_ms) {
+          appState.progressEndTimes[d.id] = d.finished_at_ms;
+        } else if (!appState.progressEndTimes[d.id] && appState.progressStartTimes[d.id]) {
+          appState.progressEndTimes[d.id] = Date.now();
+        }
+      } else {
+        delete appState.progressEndTimes[d.id];
+      }
+    }
+    renderDownloads();
+    renderProgressModal();
+  }
+
   async function wireTauriEvents() {
     await listen("downloads:updated", (ev) => {
       if (Array.isArray(ev.payload)) {
-        appState.downloads = ev.payload;
-        for (const d of appState.downloads) {
-          if (d.started_at_ms && !appState.progressStartTimes[d.id]) {
-            appState.progressStartTimes[d.id] = d.started_at_ms;
-          }
-          if (!isActiveStatus(d.status)) {
-            if (d.finished_at_ms) {
-              appState.progressEndTimes[d.id] = d.finished_at_ms;
-            } else if (!appState.progressEndTimes[d.id] && appState.progressStartTimes[d.id]) {
-              appState.progressEndTimes[d.id] = Date.now();
-            }
-          } else {
-            delete appState.progressEndTimes[d.id];
-          }
-        }
-        renderDownloads();
-        renderProgressModal();
+        syncDownloadsSnapshot(ev.payload);
       }
     });
 
@@ -1171,7 +1187,7 @@
     await wireTauriEvents();
     const data = await invoke("cmd_bootstrap");
     if (data) {
-      appState.version = data.version || "1.0.4";
+      appState.version = data.version || "1.0.5";
       appState.settings = Object.assign(appState.settings, data.settings || {});
       appState.launchOnStartup = !!data.launch_on_startup;
       appState.browsers = data.browsers || [];

@@ -710,4 +710,135 @@ mod tests {
         srv.abort();
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }
+
+    #[tokio::test]
+    async fn test_multi_segment_parallel_http_download() {
+        use axum::http::{header, HeaderMap, StatusCode};
+
+        let tmp_dir = std::env::temp_dir().join(format!("idm_multi_test_{}", uuid::Uuid::new_v4()));
+        let save_dir = tmp_dir.join("downloads");
+        std::fs::create_dir_all(&save_dir).unwrap();
+
+        // 2.5 MB deterministic pattern (exceeds 2 MB multi-segment threshold)
+        let total = 2_621_440usize;
+        let payload: Vec<u8> = (0..total).map(|i| (i % 251) as u8).collect();
+        let payload_arc = Arc::new(payload);
+        let p_handler = payload_arc.clone();
+
+        let file_app = Router::new().route(
+            "/big.bin",
+            get(move |req_headers: HeaderMap| {
+                let data = p_handler.clone();
+                async move {
+                    let len = data.len();
+                    if let Some(rv) = req_headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+                        if let Some(rest) = rv.strip_prefix("bytes=") {
+                            let parts: Vec<&str> = rest.split('-').collect();
+                            if parts.len() == 2 {
+                                let start: usize = parts[0].parse().unwrap_or(0);
+                                let end: usize = if parts[1].is_empty() {
+                                    len - 1
+                                } else {
+                                    parts[1].parse().unwrap_or(len - 1).min(len - 1)
+                                };
+                                if start <= end && end < len {
+                                    let slice = data[start..=end].to_vec();
+                                    let mut hdrs = HeaderMap::new();
+                                    hdrs.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+                                    hdrs.insert(
+                                        header::CONTENT_RANGE,
+                                        HeaderValue::from_str(&format!("bytes {start}-{end}/{len}")).unwrap(),
+                                    );
+                                    hdrs.insert(
+                                        header::CONTENT_LENGTH,
+                                        HeaderValue::from_str(&slice.len().to_string()).unwrap(),
+                                    );
+                                    return (StatusCode::PARTIAL_CONTENT, hdrs, slice);
+                                }
+                            }
+                        }
+                    }
+                    let mut hdrs = HeaderMap::new();
+                    hdrs.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+                    hdrs.insert(
+                        header::CONTENT_LENGTH,
+                        HeaderValue::from_str(&len.to_string()).unwrap(),
+                    );
+                    (StatusCode::OK, hdrs, (*data).clone())
+                }
+            }),
+        );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let srv = tokio::spawn(async move {
+            let _ = axum::serve(listener, file_app).await;
+        });
+
+        let state = AppState::new(tmp_dir.clone());
+        let target_url = format!("http://{addr}/big.bin");
+
+        let probed = downloader::probe_resource_cached(&state, &target_url, "", "", "", "", false, "").await;
+        assert!(probed.ok);
+        assert!(probed.resumable);
+        assert_eq!(probed.total_bytes, total as u64);
+
+        let rec = state.insert_download(DownloadRecord {
+            id: 0,
+            url: target_url,
+            media_url: String::new(),
+            title: "big.bin".to_string(),
+            page_title: String::new(),
+            referer: String::new(),
+            user_agent: String::new(),
+            quality: "Best (1080p)".to_string(),
+            format: "Original".to_string(),
+            browser: "None".to_string(),
+            save_folder: save_dir.to_string_lossy().to_string(),
+            custom_filename: "big_out".to_string(),
+            category: "file".to_string(),
+            detected_ext: "bin".to_string(),
+            category_locked: true,
+            status: "queued".to_string(),
+            percent: 0.0,
+            speed: String::new(),
+            eta: String::new(),
+            downloaded_bytes: 0,
+            total_bytes: 0,
+            stream_info: String::new(),
+            error: String::new(),
+            output_path: String::new(),
+            resumable: false,
+            segments: 8,
+            created_at: String::new(),
+            incognito: false,
+            started_at_ms: 0,
+            finished_at_ms: 0,
+            session_cookies_txt: String::new(),
+        });
+
+        downloader::spawn_download(state.clone(), rec.id, false);
+
+        let mut completed = false;
+        for _ in 0..100 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if let Some(cur) = state.get_download(rec.id) {
+                if cur.status == "completed" {
+                    let disk = std::fs::read(&cur.output_path).unwrap();
+                    assert_eq!(disk.len(), payload_arc.len());
+                    assert_eq!(disk, *payload_arc);
+                    assert!(cur.stream_info.contains("Parallel"));
+                    completed = true;
+                    break;
+                }
+                if cur.status == "error" {
+                    panic!("Multi-segment download failed: {}", cur.error);
+                }
+            }
+        }
+        assert!(completed, "Multi-segment download did not complete in time");
+
+        srv.abort();
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
 }

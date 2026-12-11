@@ -349,6 +349,11 @@ fn cmd_cancel_download(state: State<'_, Arc<AppState>>, id: u64) {
 }
 
 #[tauri::command]
+fn cmd_list_downloads(state: State<'_, Arc<AppState>>) -> Vec<DownloadRecord> {
+    state.list_downloads()
+}
+
+#[tauri::command]
 fn cmd_remove_download(state: State<'_, Arc<AppState>>, id: u64) -> bool {
     state.remove_download(id)
 }
@@ -575,6 +580,7 @@ pub fn run() {
             cmd_pause_download,
             cmd_resume_download,
             cmd_cancel_download,
+            cmd_list_downloads,
             cmd_remove_download,
             cmd_clear_completed,
             cmd_save_settings,

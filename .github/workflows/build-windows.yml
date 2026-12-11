@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Target GitHub Release tag (e.g. v1.0.4)"
+        description: "Target GitHub Release tag (e.g. v1.0.5)"
         required: false
-        default: "v1.0.4"
+        default: "v1.0.5"
       publish_release:
         description: "Create or update GitHub Release"
         type: boolean
@@ -83,7 +83,7 @@ jobs:
             try {
               $health = Invoke-RestMethod -Uri "http://127.0.0.1:5000/health" -TimeoutSec 2
               Write-Host ("HEALTH=" + ($health | ConvertTo-Json -Compress))
-              if ($health.status -eq "ok" -and $health.version -eq "1.0.4" -and $health.engine -eq "rust-tauri") {
+              if ($health.status -eq "ok" -and $health.version -eq "1.0.5" -and $health.engine -eq "rust-tauri") {
                 $status = Invoke-RestMethod -Uri "http://127.0.0.1:5000/status" -TimeoutSec 2
                 $settings = Invoke-RestMethod -Uri "http://127.0.0.1:5000/settings" -TimeoutSec 2
                 Write-Host ("SETTINGS_LANG=" + $settings.settings.language)
@@ -96,7 +96,7 @@ jobs:
             Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
           }
           if (-not $ok) {
-            throw "Smoke test failed: Port 5000 /health did not respond with v1.0.4 rust-tauri"
+            throw "Smoke test failed: Port 5000 /health did not respond with v1.0.5 rust-tauri"
           }
 
       - name: Compile Inno Setup Thin Installer & Release ZIP
@@ -119,8 +119,8 @@ jobs:
           & $iscc installer.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
           Compress-Archive `
-            -Path "installer_output/IlhamDownloadManager_Setup_1.0.4.exe", "dist/IlhamDownloadManager/browser-extension", "dist/IlhamDownloadManager/README.txt" `
-            -DestinationPath "installer_output/IlhamDownloadManager_v1.0.4_Windows.zip" `
+            -Path "installer_output/IlhamDownloadManager_Setup_1.0.5.exe", "dist/IlhamDownloadManager/browser-extension", "dist/IlhamDownloadManager/README.txt" `
+            -DestinationPath "installer_output/IlhamDownloadManager_v1.0.5_Windows.zip" `
             -Force
           Get-ChildItem installer_output | Select-Object Name, @{Name="SizeMB";Expression={[math]::Round($_.Length / 1MB, 2)}}
           Pop-Location
@@ -128,41 +128,39 @@ jobs:
       - name: Upload Windows build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ilham-download-manager-windows-v1.0.4
+          name: ilham-download-manager-windows-v1.0.5
           path: |
-            windows/installer_output/IlhamDownloadManager_Setup_1.0.4.exe
-            windows/installer_output/IlhamDownloadManager_v1.0.4_Windows.zip
+            windows/installer_output/IlhamDownloadManager_Setup_1.0.5.exe
+            windows/installer_output/IlhamDownloadManager_v1.0.5_Windows.zip
 
-      - name: Publish GitHub Release (Windows v1.0.4)
+      - name: Publish GitHub Release (Windows v1.0.5)
         if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.publish_release == 'true' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_TAG: ${{ github.event.inputs.release_tag }}
         shell: pwsh
         run: |
-          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } elseif ($env:GITHUB_REF -like "refs/tags/*") { $env:GITHUB_REF_NAME } else { "v1.0.4" }
+          $tag = if ($env:INPUT_TAG) { $env:INPUT_TAG } elseif ($env:GITHUB_REF -like "refs/tags/*") { $env:GITHUB_REF_NAME } else { "v1.0.5" }
           $exeSize = [math]::Round((Get-Item "windows/dist/IlhamDownloadManager/IlhamDownloadManager.exe").Length / 1MB, 2)
-          $setupSize = [math]::Round((Get-Item "windows/installer_output/IlhamDownloadManager_Setup_1.0.4.exe").Length / 1MB, 2)
-          $zipSize = [math]::Round((Get-Item "windows/installer_output/IlhamDownloadManager_v1.0.4_Windows.zip").Length / 1MB, 2)
+          $setupSize = [math]::Round((Get-Item "windows/installer_output/IlhamDownloadManager_Setup_1.0.5.exe").Length / 1MB, 2)
+          $zipSize = [math]::Round((Get-Item "windows/installer_output/IlhamDownloadManager_v1.0.5_Windows.zip").Length / 1MB, 2)
 
           $lines = @(
             "## ⬇️ Ilham Download Manager $tag — Windows Rust + Tauri 2 Edition",
             "",
-            "Major speed, reliability, browser integration, and Incognito privacy release for **Windows 10/11** (`Rust + Tauri 2` Thin Installer, `~$setupSize MB`).",
+            "Critical stability & download-stall hotfix release for **Windows 10/11** (`Rust + Tauri 2` Thin Installer, `~$setupSize MB`).",
             "",
             "### ✨ What's New in $tag (Windows)",
-            ('- **Instant-Start Downloads & Speed Boost (`1x–16x`):** Background pre-probing reads HTTP metadata & `yt-dlp` info JSON *before* you click Start Download — clicking Start launches the transfer immediately (`--load-info-json` + `--concurrent-fragments` + pooled HTTP/2 client + `8x` default / up to `16x` parallel segments + `256 KB` write buffers).'),
-            ('- **Strict Browser Download Redirection (Zero Duplicates):** Synchronous pause on `downloads.onCreated`, `downloads.onDeterminingFilename` commit hold, URL deduplication, and completed-file purge prevent Chrome/Brave/Edge from falling through to the default downloader or saving duplicate copies.'),
-            ('- **Non-Obstructive YouTube & Video Hover Controls:** Excludes YouTube Home/Search/Feed hover-preview thumbnails so top-right Mute/CC icons are never blocked; anchors universal video buttons at top-left (above player when possible) with hover-grace stability and a 1-click `✕` hide button; defaults YouTube Shorts button to top-left.'),
-            ('- **Exact Completed Filenames & Auto-Close on Open:** Completed downloads always display the exact saved filename on disk, and clicking **Open** in the completed progress popup automatically closes it so popups never stack.'),
-            ('- **Accurate Elapsed Timer Freeze:** Stops the elapsed timer immediately when a download completes, pauses, cancels, or errors using backend timestamps.'),
-            ('- **Incognito / Private Window Support:** Full Manifest V3 `"incognito": "spanning"` support with isolated Incognito cookie-store reading, 1-click **Enable Incognito** helper in the popup, and strict desktop privacy isolation (Incognito downloads never write cookies to `cookies.txt` and never persist to `queue.json` or `history.json`).'),
+            ('- **Fixed 0% / Stalled Downloads (Direct HTTP & Multi-Segment):** Dedicated HTTP/1.1 parallel segment client (`read_timeout(25s)` + per-chunk timeouts), smart file-size segment scaling (`<2 MB` single stream, `2–10 MB` 4x, `10–50 MB` 8x, `>=50 MB` up to 16x), immediate sibling-worker abort + clean original-URL single-stream fallback on CDN rejection, and strict per-host cookie/header rebuilding after redirects.'),
+            ('- **Fixed 0% / Stalled YouTube & Streaming Downloads:** Strips 11 MB+ `automatic_captions` before saving slim `.info.json` (~450 KB, 25× faster), seamlessly joins in-flight pre-probes instead of spawning duplicate `yt-dlp` instances, uses ephemeral cookie snapshots (preventing `cookies.txt` write-lock collisions), sets `PYTHONUNBUFFERED=1`, and parses progress from both `stdout` & `stderr` (including HLS/DASH fragment counts).'),
+            ('- **Always-Clickable Start & Live Progress Safety Sync:** Never locks the Start Download button during pre-probing and adds a lightweight 1.2s IPC progress safety sync so the Progress Modal never freezes visually.'),
+            ('- **Hardened Browser Extension Handoff:** Always releases Chromium `onDeterminingFilename` callbacks after cancellation and ensures Chrome fallback downloads resume cleanly without getting stuck paused.'),
             "",
             "---",
             "",
             "### 🪟 Windows Downloads",
-            ('- **`IlhamDownloadManager_Setup_1.0.4.exe`** (`__SETUP__ MB`) — One-click Windows Thin Installer (includes integrated Port 5000 Rust server, `README.txt`, and `browser-extension/`).'),
-            ('- **`IlhamDownloadManager_v1.0.4_Windows.zip`** (`__ZIP__ MB`) — Release bundle containing the installer, quick guide, and Manifest V3 browser extension.'),
+            ('- **`IlhamDownloadManager_Setup_1.0.5.exe`** (`__SETUP__ MB`) — One-click Windows Thin Installer (includes integrated Port 5000 Rust server, `README.txt`, and `browser-extension/`).'),
+            ('- **`IlhamDownloadManager_v1.0.5_Windows.zip`** (`__ZIP__ MB`) — Release bundle containing the installer, quick guide, and Manifest V3 browser extension.'),
             "",
             "---",
             "",
@@ -176,8 +174,8 @@ jobs:
 
           $notes | Out-File -FilePath "$env:TEMP\relnotes_win.md" -Encoding utf8
           $assets = @(
-            "windows/installer_output/IlhamDownloadManager_Setup_1.0.4.exe",
-            "windows/installer_output/IlhamDownloadManager_v1.0.4_Windows.zip"
+            "windows/installer_output/IlhamDownloadManager_Setup_1.0.5.exe",
+            "windows/installer_output/IlhamDownloadManager_v1.0.5_Windows.zip"
           )
 
           gh release view $tag *> $null
