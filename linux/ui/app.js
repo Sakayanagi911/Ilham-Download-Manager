@@ -42,7 +42,7 @@
   ];
 
   const appState = {
-    version: "1.0.3",
+    version: "1.0.4",
     settings: {
       download_folder: "",
       browser: "Auto (recommended)",
@@ -54,7 +54,7 @@
       sound_enabled: true,
       save_history: true,
       auto_open_idm: true,
-      segments: 4,
+      segments: 8,
     },
     launchOnStartup: false,
     browsers: [],
@@ -74,10 +74,32 @@
     historyQuery: "",
     historyCat: "all",
     currentPrompt: null,
+    promptProbeSeq: 0,
+    probeUnlockTimer: null,
     progressModalId: null,
     progressStartTimes: {},
+    progressEndTimes: {},
     selectedThemeDraft: "Light",
   };
+
+  function extractBaseName(pathStr) {
+    if (!pathStr) return "";
+    const parts = String(pathStr).replace(/\\/g, "/").split("/");
+    return parts[parts.length - 1] || "";
+  }
+
+  function displayRecordFilename(rec) {
+    if (!rec) return "";
+    if (rec.output_path) {
+      const base = extractBaseName(rec.output_path);
+      if (base) return base;
+    }
+    return rec.title || rec.url || "";
+  }
+
+  function isActiveStatus(st) {
+    return ["downloading", "starting", "queued", "preparing", "merging"].includes(st);
+  }
 
   function hasTauri() {
     return !!(window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke);
@@ -388,13 +410,17 @@
           .filter(Boolean)
           .join("  •  ");
 
+        const shownName = displayRecordFilename(d);
+        const incognitoPill = d.incognito ? `<span class="cat-badge incognito">🕵️ INCOGNITO</span>` : "";
+
         return `
           <div class="dl-card">
             <div class="dl-top">
               <div class="dl-title-wrap">
                 <div class="dl-title-line">
                   <span class="cat-badge ${escapeHtml(cat)}">${escapeHtml(cat)}</span>
-                  <div class="dl-title" title="${escapeHtml(d.title || d.url)}">${escapeHtml(d.title || d.url)}</div>
+                  ${incognitoPill}
+                  <div class="dl-title" title="${escapeHtml(shownName)}">${escapeHtml(shownName)}</div>
                 </div>
                 <div class="dl-sub">${escapeHtml(subMeta || d.url)}</div>
               </div>
@@ -448,6 +474,7 @@
     list.innerHTML = filtered
       .map((h) => {
         const hCat = (h.category || "file").toLowerCase();
+        const hName = displayRecordFilename(h);
         const meta = [
           h.time || "",
           h.size_bytes > 0 ? formatBytes(h.size_bytes) : "",
@@ -462,7 +489,7 @@
               <div class="dl-title-wrap">
                 <div class="dl-title-line">
                   <span class="cat-badge ${escapeHtml(hCat)}">${escapeHtml(hCat)}</span>
-                  <div class="dl-title" title="${escapeHtml(h.title || h.url)}">${escapeHtml(h.title || h.url)}</div>
+                  <div class="dl-title" title="${escapeHtml(hName)}">${escapeHtml(hName)}</div>
                 </div>
                 <div class="dl-sub">${escapeHtml(meta)}</div>
               </div>
@@ -516,8 +543,17 @@
   }
 
   async function openConfirmModal(payload) {
+    // Auto-close any leftover completed/ended progress popup so modals never pile up
+    if (appState.progressModalId) {
+      const prevRec = (appState.downloads || []).find((d) => d.id === appState.progressModalId);
+      if (!prevRec || !isActiveStatus(prevRec.status)) {
+        closeProgressModal();
+      }
+    }
+
     appState.currentPrompt = Object.assign({}, payload);
     const p = appState.currentPrompt;
+    const seq = ++appState.promptProbeSeq;
 
     $("cfmUrl").value = p.url || "";
     $("cfmFilename").value = p.custom_filename || p.page_title || "";
@@ -525,10 +561,30 @@
     fillSelect($("cfmBrowser"), getBrowserOptions(), p.browser || appState.settings.browser);
     applyConfirmCategoryUI(p.media_category || "video", p.quality, p.format);
 
+    const isInc = !!p.incognito;
+    $("cfmIncognito").checked = isInc;
+    $("confirmIncognitoBadge").classList.toggle("hidden", !isInc);
+    $("cfmBrowser").disabled = isInc;
+
+    const strip = $("confirmProbeStrip");
+    strip.classList.remove("ready");
     $("confirmProbeInfo").textContent = t("cfm_probing");
+
+    // Lock Start button briefly while file metadata pre-probe finishes so download starts instantaneously!
+    const startBtn = $("btnStartConfirm");
+    startBtn.disabled = true;
+    startBtn.textContent = t("cfm_reading_btn");
+    clearTimeout(appState.probeUnlockTimer);
+    appState.probeUnlockTimer = setTimeout(() => {
+      if (appState.promptProbeSeq === seq) {
+        startBtn.disabled = false;
+        startBtn.textContent = t("cfm_start");
+      }
+    }, 6500);
+
     $("confirmModalBackdrop").classList.remove("hidden");
 
-    // Live metadata probe in background
+    // Deduplicated pre-probe (joins background probe started in server.rs -> near-instant!)
     try {
       const probe = await invoke("cmd_probe_url", {
         url: p.url,
@@ -536,8 +592,12 @@
         pageTitle: p.page_title || "",
         referer: p.referer || "",
         userAgent: p.user_agent || "",
+        downloadId: p.download_id || null,
+        incognito: isInc,
       });
-      if (!appState.currentPrompt || appState.currentPrompt.url !== p.url) return;
+      if (appState.promptProbeSeq !== seq || !appState.currentPrompt || appState.currentPrompt.url !== p.url) {
+        return;
+      }
       if (probe && probe.ok) {
         if (!p.category_locked && probe.category && probe.category !== "unknown") {
           appState.currentPrompt.media_category = probe.category;
@@ -546,23 +606,36 @@
         if (probe.ext && !appState.currentPrompt.detected_ext) {
           appState.currentPrompt.detected_ext = probe.ext;
         }
-        if (!$("cfmFilename").value.trim() && probe.title) {
-          $("cfmFilename").value = probe.title;
+        const curName = $("cfmFilename").value.trim();
+        if ((!curName || curName === p.page_title) && (probe.filename || probe.title)) {
+          $("cfmFilename").value = p.media_category === "video" ? (probe.title || probe.filename) : (probe.filename || probe.title);
         }
-        const infoParts = [];
+        const infoParts = [t("cfm_ready")];
         if (probe.total_bytes > 0) infoParts.push(`${t("cfm_size")}: ${formatBytes(probe.total_bytes)}`);
         if (probe.duration) infoParts.push(`⏱ ${probe.duration}`);
         if (probe.stream_info) infoParts.push(probe.stream_info);
         infoParts.push(`${t("cfm_resumable")}: ${probe.resumable ? t("cfm_yes") : t("cfm_no")}`);
         $("confirmProbeInfo").textContent = infoParts.join("  •  ");
+        strip.classList.add("ready");
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (appState.promptProbeSeq === seq) {
+        clearTimeout(appState.probeUnlockTimer);
+        startBtn.disabled = false;
+        startBtn.textContent = t("cfm_start");
+      }
+    }
   }
 
   async function closeConfirmModal(dismissPending) {
+    clearTimeout(appState.probeUnlockTimer);
+    appState.promptProbeSeq++;
     const prompt = appState.currentPrompt;
     appState.currentPrompt = null;
     $("confirmModalBackdrop").classList.add("hidden");
+    $("btnStartConfirm").disabled = false;
+    $("btnStartConfirm").textContent = t("cfm_start");
     if (dismissPending && prompt && prompt.download_id) {
       await invoke("cmd_dismiss_prompt", { downloadId: prompt.download_id });
     }
@@ -574,7 +647,8 @@
     const cat = (p.media_category || "video").toLowerCase();
     p.custom_filename = $("cfmFilename").value.trim();
     p.save_folder = $("cfmFolder").value.trim() || appState.settings.download_folder;
-    p.browser = $("cfmBrowser").value || appState.settings.browser;
+    p.incognito = $("cfmIncognito").checked;
+    p.browser = p.incognito ? "None" : ($("cfmBrowser").value || appState.settings.browser);
     if (cat === "video") {
       p.quality = $("cfmQuality").value;
       p.format = $("cfmFormat").value;
@@ -587,7 +661,8 @@
     await closeConfirmModal(false);
     const rec = await invoke("cmd_confirm_download", { payload: p });
     if (rec && rec.id) {
-      appState.progressStartTimes[rec.id] = Date.now();
+      appState.progressStartTimes[rec.id] = rec.started_at_ms || Date.now();
+      delete appState.progressEndTimes[rec.id];
       openProgressModal(rec.id);
     }
   }
@@ -595,8 +670,14 @@
   // ---- Live Progress Modal ----
   function openProgressModal(downloadId) {
     appState.progressModalId = downloadId;
+    const rec = (appState.downloads || []).find((d) => d.id === downloadId);
     if (!appState.progressStartTimes[downloadId]) {
-      appState.progressStartTimes[downloadId] = Date.now();
+      appState.progressStartTimes[downloadId] = (rec && rec.started_at_ms) || Date.now();
+    }
+    if (rec && !isActiveStatus(rec.status)) {
+      appState.progressEndTimes[downloadId] = rec.finished_at_ms || appState.progressEndTimes[downloadId] || Date.now();
+    } else {
+      delete appState.progressEndTimes[downloadId];
     }
     $("progressModalBackdrop").classList.remove("hidden");
     renderProgressModal();
@@ -616,9 +697,12 @@
     }
     const pct = Math.max(0, Math.min(100, Number(rec.percent) || 0));
     const st = rec.status || "downloading";
-    const isActive = ["downloading", "starting", "queued", "preparing", "merging"].includes(st);
+    const isActive = isActiveStatus(st);
 
-    $("prgFileTitle").textContent = rec.title || rec.url;
+    // Always display exact saved filename once completed (matches actual file on disk!)
+    const exactName = displayRecordFilename(rec);
+    $("prgFileTitle").textContent = rec.incognito ? `🕵️ ${exactName}` : exactName;
+    $("prgFileTitle").title = exactName;
     $("prgPercent").textContent = `${pct.toFixed(1)}%`;
     const stBadge = $("prgStatusBadge");
     stBadge.className = `status-badge ${st}`;
@@ -633,10 +717,23 @@
         ? `${formatBytes(rec.downloaded_bytes)} / ${formatBytes(rec.total_bytes)}`
         : formatBytes(rec.downloaded_bytes);
     $("prgSpeed").textContent = rec.speed || "—";
-    $("prgEta").textContent = rec.eta || "—";
-    const startedAt = appState.progressStartTimes[rec.id] || Date.now();
-    $("prgElapsed").textContent = formatDuration((Date.now() - startedAt) / 1000);
-    $("prgStreamInfo").textContent = rec.stream_info || rec.output_path || rec.save_folder || "—";
+    $("prgEta").textContent = st === "completed" ? "00:00" : (rec.eta || "—");
+
+    // Freeze elapsed clock the moment download finishes, pauses, cancels, or errors!
+    const startedAt = rec.started_at_ms || appState.progressStartTimes[rec.id] || Date.now();
+    let endTs;
+    if (isActive) {
+      delete appState.progressEndTimes[rec.id];
+      endTs = Date.now();
+    } else {
+      endTs = rec.finished_at_ms || appState.progressEndTimes[rec.id] || Date.now();
+      appState.progressEndTimes[rec.id] = endTs;
+    }
+    $("prgElapsed").textContent = formatDuration(Math.max(0, (endTs - startedAt) / 1000));
+    $("prgStreamInfo").textContent =
+      st === "completed" && rec.output_path
+        ? rec.output_path
+        : (rec.stream_info || rec.output_path || rec.save_folder || "—");
 
     const errBox = $("prgErrorBox");
     if (rec.error) {
@@ -875,6 +972,11 @@
     $("btnCloseConfirm").addEventListener("click", () => closeConfirmModal(true));
     $("btnCancelConfirm").addEventListener("click", () => closeConfirmModal(true));
     $("btnStartConfirm").addEventListener("click", submitConfirmModal);
+    $("cfmIncognito").addEventListener("change", () => {
+      const inc = $("cfmIncognito").checked;
+      $("confirmIncognitoBadge").classList.toggle("hidden", !inc);
+      $("cfmBrowser").disabled = inc;
+    });
     $("btnCfmBrowse").addEventListener("click", async () => {
       const dir = await invoke("cmd_pick_folder", { initialDir: $("cfmFolder").value || null });
       if (dir) $("cfmFolder").value = dir;
@@ -887,7 +989,10 @@
       if (appState.progressModalId) invoke("cmd_pause_download", { id: appState.progressModalId });
     });
     $("btnPrgResume").addEventListener("click", () => {
-      if (appState.progressModalId) invoke("cmd_resume_download", { id: appState.progressModalId });
+      if (appState.progressModalId) {
+        delete appState.progressEndTimes[appState.progressModalId];
+        invoke("cmd_resume_download", { id: appState.progressModalId });
+      }
     });
     $("btnPrgCancel").addEventListener("click", () => {
       if (appState.progressModalId) invoke("cmd_cancel_download", { id: appState.progressModalId });
@@ -896,7 +1001,12 @@
       const rec = (appState.downloads || []).find((d) => d.id === appState.progressModalId);
       if (rec && rec.output_path) {
         const opened = await invoke("cmd_open_file", { path: rec.output_path });
-        if (opened === false) showToast(t("toast_file_missing"));
+        if (opened === false) {
+          showToast(t("toast_file_missing"));
+        } else {
+          // Auto-close completed popup after clicking Open so modals never pile up
+          closeProgressModal();
+        }
       }
     });
     $("btnPrgFolder").addEventListener("click", () => {
@@ -961,9 +1071,13 @@
       }
     });
 
-    // Elapsed clock ticker for Progress Modal
+    // Elapsed clock ticker for Progress Modal (only ticks while download is actively running!)
     setInterval(() => {
-      if (appState.progressModalId) renderProgressModal();
+      if (!appState.progressModalId) return;
+      const rec = (appState.downloads || []).find((d) => d.id === appState.progressModalId);
+      if (rec && isActiveStatus(rec.status)) {
+        renderProgressModal();
+      }
     }, 1000);
 
     // Live OS dark/light switch when Color Theme is set to "System"
@@ -979,6 +1093,20 @@
     await listen("downloads:updated", (ev) => {
       if (Array.isArray(ev.payload)) {
         appState.downloads = ev.payload;
+        for (const d of appState.downloads) {
+          if (d.started_at_ms && !appState.progressStartTimes[d.id]) {
+            appState.progressStartTimes[d.id] = d.started_at_ms;
+          }
+          if (!isActiveStatus(d.status)) {
+            if (d.finished_at_ms) {
+              appState.progressEndTimes[d.id] = d.finished_at_ms;
+            } else if (!appState.progressEndTimes[d.id] && appState.progressStartTimes[d.id]) {
+              appState.progressEndTimes[d.id] = Date.now();
+            }
+          } else {
+            delete appState.progressEndTimes[d.id];
+          }
+        }
         renderDownloads();
         renderProgressModal();
       }
@@ -1043,7 +1171,7 @@
     await wireTauriEvents();
     const data = await invoke("cmd_bootstrap");
     if (data) {
-      appState.version = data.version || "1.0.3";
+      appState.version = data.version || "1.0.4";
       appState.settings = Object.assign(appState.settings, data.settings || {});
       appState.launchOnStartup = !!data.launch_on_startup;
       appState.browsers = data.browsers || [];

@@ -1,11 +1,11 @@
 ; ═══════════════════════════════════════════════════════════
-;  Ilham Download Manager v1.0.3 — Inno Setup Installer Script
+;  Ilham Download Manager v1.0.4 — Inno Setup Installer Script
 ;  Rust + Tauri 2 Thin Installer Edition
 ;  Compile with Inno Setup 6+ :  iscc installer.iss
 ; ═══════════════════════════════════════════════════════════
 
 #define MyAppName "Ilham Download Manager"
-#define MyAppVersion "1.0.3"
+#define MyAppVersion "1.0.4"
 #define MyAppPublisher "Ilham"
 #define MyAppExeName "IlhamDownloadManager.exe"
 

@@ -1,6 +1,6 @@
 [package]
 name = "ilham-download-manager"
-version = "1.0.3"
+version = "1.0.4"
 description = "Ilham Download Manager - Lightweight Rust + Tauri 2 Desktop Download Manager for Linux"
 authors = ["Sakayanagi911"]
 edition = "2021"

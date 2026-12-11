@@ -73,7 +73,7 @@
 html,
 body {
   height: 100%;
-  font-family: "Inter", "Ubuntu", "Cantarell", "Noto Sans", "DejaVu Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
   background: var(--bg);
   color: var(--text);
   font-size: 14px;
@@ -708,6 +708,18 @@ textarea {
 .cat-badge.audio { background: var(--gold-soft); color: #b47b17; }
 .cat-badge.document { background: var(--emerald-soft); color: var(--emerald); }
 .cat-badge.archive { background: var(--amber-soft); color: var(--amber); }
+.cat-badge.incognito { background: rgba(124, 58, 237, 0.16); color: #7c3aed; border: 1px solid rgba(124, 58, 237, 0.32); }
+
+:root[data-theme="dark"] .cat-badge.incognito {
+  background: rgba(167, 139, 250, 0.2);
+  color: #c4b5fd;
+  border-color: rgba(167, 139, 250, 0.4);
+}
+
+.info-strip.ready {
+  border-color: rgba(5, 150, 105, 0.45);
+  background: var(--emerald-soft);
+}
 
 .dl-title {
   font-size: 14px;

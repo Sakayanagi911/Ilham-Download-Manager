@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-pub const APP_VERSION: &str = "1.0.3";
+pub const APP_VERSION: &str = "1.0.4";
 pub const DEFAULT_LANGUAGE: &str = "en";
 
 fn default_download_folder() -> String {
@@ -25,7 +25,7 @@ fn default_true() -> bool {
     true
 }
 fn default_segments() -> u8 {
-    4
+    8
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -67,7 +67,7 @@ impl Default for AppSettings {
             sound_enabled: true,
             save_history: true,
             auto_open_idm: true,
-            segments: 4,
+            segments: 8,
         }
     }
 }
@@ -126,6 +126,15 @@ pub struct DownloadRecord {
     pub segments: u8,
     #[serde(default)]
     pub created_at: String,
+    #[serde(default)]
+    pub incognito: bool,
+    #[serde(default)]
+    pub started_at_ms: u64,
+    #[serde(default)]
+    pub finished_at_ms: u64,
+    /// Ephemeral cookies strictly for Incognito sessions (never persisted to disk or emitted to UI).
+    #[serde(skip)]
+    pub session_cookies_txt: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -173,6 +182,14 @@ pub struct ProbeResult {
     pub duration: String,
     pub stream_info: String,
     pub resumable: bool,
+    #[serde(default)]
+    pub final_url: String,
+    #[serde(default)]
+    pub content_type: String,
+    #[serde(default)]
+    pub disp_filename: String,
+    #[serde(default)]
+    pub info_json_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -203,6 +220,8 @@ pub struct DownloadRequest {
     pub detected_ext: String,
     #[serde(default)]
     pub cookies_txt: Option<String>,
+    #[serde(default)]
+    pub incognito: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -221,6 +240,8 @@ pub struct PromptPayload {
     pub media_category: String,
     pub detected_ext: String,
     pub category_locked: bool,
+    #[serde(default)]
+    pub incognito: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

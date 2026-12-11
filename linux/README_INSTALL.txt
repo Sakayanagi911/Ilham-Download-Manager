@@ -1,11 +1,12 @@
 ================================================================
-  ILHAM DOWNLOAD MANAGER v1.0.3 - LINUX RUST EDITION GUIDE
+  ILHAM DOWNLOAD MANAGER v1.0.4 - LINUX RUST EDITION GUIDE
 ================================================================
 
 Ultra-lightweight Rust + Tauri 2 desktop download manager for
 Linux x86_64 / amd64 (YouTube & social videos up to 4K H.264,
-1x-8x multi-segment parallel direct HTTP files, pure-Rust image
-conversion, audio, documents, archives, and any web file).
+1x-16x multi-segment parallel direct HTTP files, instant pre-probe,
+Incognito privacy downloads, pure-Rust image conversion, audio,
+documents, archives, and any web file).
 
 Includes an integrated native Rust local API server (Port 5000)
 and automatic first-run setup for yt-dlp & FFmpeg — no Python,
@@ -16,16 +17,16 @@ virtual environment, or manual terminal setup required.
 1. INSTALLING ON LINUX
 ----------------------------------------------------------------
 A. Ubuntu / Debian / Linux Mint / Pop!_OS (.deb):
-   sudo apt install ./ilham-download-manager_1.0.3_amd64.deb
+   sudo apt install ./ilham-download-manager_1.0.4_amd64.deb
    Then launch "Ilham Download Manager" from your Applications menu
    or run: ilham-download-manager
 
 B. Universal Distros — Fedora, Arch, Ubuntu, openSUSE (.AppImage):
-   chmod +x IlhamDownloadManager-1.0.3-x86_64.AppImage
-   ./IlhamDownloadManager-1.0.3-x86_64.AppImage
+   chmod +x IlhamDownloadManager-1.0.4-x86_64.AppImage
+   ./IlhamDownloadManager-1.0.4-x86_64.AppImage
 
 C. Portable Archive (.tar.gz):
-   tar -xzf IlhamDownloadManager_v1.0.3_Linux_x86_64.tar.gz
+   tar -xzf IlhamDownloadManager_v1.0.4_Linux_x86_64.tar.gz
    cd IlhamDownloadManager
    ./IlhamDownloadManager
 
@@ -48,25 +49,33 @@ Direct HTTP file and image downloads work immediately!
    - Debian/Ubuntu .deb: /opt/ilham-download-manager/browser-extension
    - Or click "Extension" in the app header / System Tray -> "Open Extension Folder".
 4. Pin the Ilham Download Manager icon in your browser toolbar.
+5. (Optional - Incognito Support) Click "Details" on the extension and
+   turn ON "Allow in Incognito" (or use the Enable button in the popup).
 
 
 ----------------------------------------------------------------
-3. WHAT'S NEW IN v1.0.3 (LINUX RUST EDITION)
+3. WHAT'S NEW IN v1.0.4 (LINUX RUST EDITION)
 ----------------------------------------------------------------
-- Native Rust + Tauri 2 Rewrite (~15x Smaller):
-  Replaced the heavy Python/Tkinter bundle with a tiny compiled Rust
-  binary using native WebKitGTK (~5-6 MB installer).
-- Multi-Segment Parallel HTTP Engine (up to 8x Connections):
-  Accelerates large direct files with parallel byte-range streams,
-  exact .part.meta.json resume recovery, and single-stream fallback.
-- Auto-Managed Media Engine:
-  Automatically fetches yt-dlp, FFmpeg (if missing from PATH), and
-  Deno (if no node/deno/bun/quickjs is installed) with one-click
-  Updates in Settings.
-- Native Linux Desktop Integration:
-  XDG data/config paths (~/.local/share/IlhamDownloadManager),
-  XDG Autostart (~/.config/autostart/), native/Flatpak/Snap browser
-  detection, xdg-open file launch, and DBus FileManager1 file reveal.
+- Instant-Start Pre-Probing & Speed Boost (up to 16x Parallel):
+  File & video metadata finishes probing BEFORE you click Start Download,
+  so transfers launch immediately using cached HTTP metadata or
+  yt-dlp --load-info-json, 8x default (up to 16x) parallel segments,
+  pooled HTTP/2 keep-alive, and 256 KB write buffers.
+- Strict Browser Download Redirection (No Duplicates):
+  Synchronous pause + filename commit hold + URL deduplication +
+  completed-file purge guarantee downloads route cleanly to Ilham DM.
+- Non-Obstructive YouTube & Video Hover Controls:
+  Skips YouTube feed hover-preview thumbnails (never blocks Mute/CC),
+  anchors universal video buttons top-left with hover-grace stability
+  and a 1-click hide (x) button, and places Shorts button top-left.
+- Exact Completed Filenames, Auto-Close on Open & Frozen Timer:
+  Displays exact saved disk filenames everywhere, auto-closes the
+  finished progress popup on clicking Open, and freezes elapsed time
+  immediately upon completion, pause, cancellation, or error.
+- Incognito / Private Window Support:
+  Full Manifest V3 spanning Incognito mode with isolated Incognito
+  cookie reading and strict zero-persistence privacy (never writes
+  Incognito cookies, queue entries, or history to disk).
 
 
 ----------------------------------------------------------------

@@ -1,19 +1,16 @@
-# ⬇️ Ilham Download Manager `v1.0.3` — Linux Edition (Rust + Tauri 2)
+# ⬇️ Ilham Download Manager `v1.0.4` — Linux Edition (Rust + Tauri 2)
 
 This directory contains the native **Rust + Tauri 2** desktop application, Vanilla HTML/CSS/JS frontend, Manifest V3 browser extension, and Linux packaging scripts (`.deb`, `.AppImage`, `.tar.gz`) for **Linux `x86_64` / `amd64`**.
 
 > For full cross-platform documentation, API endpoints, and GitHub Releases, see the [main README](../README.md).
 
-## ✨ What's New in `v1.0.3` (Linux)
-- **Native Rust + Tauri 2 Rewrite (~15× Lighter):** Replaced the Python + CustomTkinter + Flask bundle with a compiled Rust backend (`Tokio` + `Axum` + `Reqwest`) and native WebKitGTK frontend — reducing `.deb` / `.AppImage` / `.tar.gz` sizes from ~80–120 MB down to **~5–6 MB** with instant startup and minimal idle tray RAM.
-- **Multi-Segment Parallel HTTP Engine:** Accelerates direct file downloads (`ZIP`, `ISO`, `DEB`, `TAR.GZ`, `PDF`, media) using configurable `1x–8x` parallel HTTP byte-range streams with `.part.meta.json` resume state and automatic single-stream fallback.
-- **Auto-Managed Media Engine (`yt-dlp`, `FFmpeg`, & JS Runtime):** Automatically detects system `ffmpeg` / `yt-dlp` / `node` / `deno`, and fetches missing binaries into `~/.local/share/IlhamDownloadManager/bin/` on first launch (with live progress banner & one-click **Update / Reinstall Engine** in Settings).
-- **Pure-Rust Image Conversion:** Native image conversion to `PNG`, `JPG`, `WEBP`, `BMP`, `ICO`, and `GIF`.
-- **Native Linux Desktop Integration:**
-  - Persistent XDG data in `~/.local/share/IlhamDownloadManager` (preserving existing `v1.0.2` settings, history, and cookies)
-  - XDG Autostart (`~/.config/autostart/ilham-download-manager.desktop`, AppImage-aware via `$APPIMAGE`)
-  - Native, Flatpak, and Snap browser detection (Brave, Chrome, Chromium, Edge, Firefox, Opera)
-  - Direct `xdg-open` file launching and DBus `org.freedesktop.FileManager1.ShowItems` exact file reveal
+## ✨ What's New in `v1.0.4` (Linux)
+- **Instant-Start Pre-Probing & Speed Optimization (`1x–16x`):** Background pre-probing reads HTTP metadata & `yt-dlp` info JSON *before* you click **Start Download**, launching transfers immediately via cached metadata / `--load-info-json` with a pooled HTTP/2 client, `8x` default (up to `16x`) parallel segments, and `256 KB` write buffers.
+- **Zero-Duplicate Browser Download Redirection:** Hardened interception using synchronous `downloads.pause`, `downloads.onDeterminingFilename` commit holding, URL deduplication, and completed-file purge (`removeFile` + `erase`).
+- **Non-Obstructive YouTube & Video Hover Controls:** Skips YouTube Home/Search/Feed hover previews so Mute/CC icons are never blocked; anchors universal player buttons at top-left (above the video when possible) with hover-grace stability and a 1-click `✕` hide button; defaults YouTube Shorts button to top-left.
+- **Exact Completed Filenames, Auto-Close on Open & Frozen Timer:** Always displays the exact saved filename on disk, automatically closes the finished progress modal on clicking **Open**, and stops the elapsed timer immediately on finish/pause/cancel/error.
+- **Incognito / Private Window Download Support:** Full `"incognito": "spanning"` extension support with isolated Incognito cookie-store reading, popup **Enable Incognito** helper, and strict privacy isolation (never writes Incognito cookies, queue entries, or history to `~/.local/share/IlhamDownloadManager`).
+- **Native Linux Desktop Integration:** XDG data & autostart (`~/.config/autostart/`), native/Flatpak/Snap browser detection, `xdg-open` file launching, and DBus `FileManager1.ShowItems` exact file reveal.
 
 ## 🏗️ Build Locally (Linux)
 1. Install Rust (`rustup`) and Tauri 2 Linux dependencies:

@@ -13,7 +13,7 @@
   let qualityPanel = null;
   let activeMonitorInterval = null;
   let activeDownloadId = null;
-  let cachedServerOnline = false;
+  let cachedServerOnline = true;
   let autoInterceptEnabled = true;
   let contentLang = 'en';
   let soundEnabled = true;
@@ -23,6 +23,9 @@
   const videoButtons = new Map();
   const playerDragOffsets = new WeakMap();
   const justDraggedEls = new WeakSet();
+  const hoveredButtons = new WeakSet();
+  const hoverGraceUntil = new WeakMap();
+  const dismissedVideos = new WeakSet();
   let lastHoveredVideo = null;
   let overlayContainer = null;
   let microAudioCtx = null;
@@ -246,6 +249,7 @@
 
     moveTargetEl.addEventListener('mousedown', (ev) => {
       if (ev.button !== 0) return;
+      if (ev.target && ev.target.closest?.('.idm-player-dismiss')) return;
       const rect = moveTargetEl.getBoundingClientRect ? moveTargetEl.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
       const vw = window.innerWidth || document.documentElement?.clientWidth || 1280;
       baseLeft = (rect.width > 0 || rect.left !== 0)
@@ -314,6 +318,27 @@
       window === window.top &&
       (window.location.pathname === '/watch' || window.location.pathname.startsWith('/shorts/'))
     );
+  }
+
+  function isYouTubePreviewPlayer(video) {
+    if (!isYouTubeHost()) return false;
+    // On youtube.com feed/home/search/channel pages, videos are inline hover previews
+    // or miniplayers. Never overlay them so Mute/CC controls are never obstructed.
+    // Only /embed/ iframes on external pages use the universal overlay button.
+    if (!window.location.pathname.startsWith('/embed/')) return true;
+    if (!video || typeof video.closest !== 'function') return false;
+    return Boolean(
+      video.closest(
+        'ytd-video-preview, #inline-preview-player, #video-preview, ytd-thumbnail-overlay-inline-preview-renderer, .ytd-video-preview, ytd-miniplayer'
+      )
+    );
+  }
+
+  function extractBaseName(pathStr) {
+    if (!pathStr) return '';
+    const cleaned = String(pathStr).replace(/[\\/]+$/, '');
+    const idx = Math.max(cleaned.lastIndexOf('/'), cleaned.lastIndexOf('\\'));
+    return idx >= 0 ? cleaned.slice(idx + 1) : cleaned;
   }
 
   function resolveEmbeddedYouTubeUrl() {
@@ -427,7 +452,7 @@
     qualityPanel.id = 'idm-quality-panel';
     qualityPanel.innerHTML = `
       <div class="idm-panel-header">
-        <span>⬇️ Ilham Download Manager <small style="opacity:0.88;color:#FDE68A;font-weight:700;margin-left:4px;">Version 1.0.3</small></span>
+        <span>⬇️ Ilham Download Manager <small style="opacity:0.88;color:#FDE68A;font-weight:700;margin-left:4px;">Version 1.0.4</small></span>
         <button class="idm-close-btn">&times;</button>
       </div>
       <div class="idm-format-bar">
@@ -517,14 +542,21 @@
     if (ytBtnPosition) {
       applyClampedPosition(downloadButton, ytBtnPosition.left, ytBtnPosition.top);
       positionQualityPanel();
-    } else if (chrome.storage?.local) {
-      chrome.storage.local.get({ idmYtBtnPos: null }, (res) => {
-        if (res && res.idmYtBtnPos && downloadButton && downloadButton.isConnected) {
-          ytBtnPosition = res.idmYtBtnPos;
-          applyClampedPosition(downloadButton, ytBtnPosition.left, ytBtnPosition.top);
-          positionQualityPanel();
-        }
-      });
+    } else {
+      // On Shorts, keep the default button on top-left away from right-side Shorts audio/action icons.
+      if (window.location.pathname.startsWith('/shorts/')) {
+        applyClampedPosition(downloadButton, 20, 76);
+        positionQualityPanel();
+      }
+      if (chrome.storage?.local) {
+        chrome.storage.local.get({ idmYtBtnPos: null }, (res) => {
+          if (res && res.idmYtBtnPos && downloadButton && downloadButton.isConnected) {
+            ytBtnPosition = res.idmYtBtnPos;
+            applyClampedPosition(downloadButton, ytBtnPosition.left, ytBtnPosition.top);
+            positionQualityPanel();
+          }
+        });
+      }
     }
 
     makeDraggableButton(downloadButton, {
@@ -730,8 +762,9 @@
           if (lastStatus !== 'complete') {
             playMicroSound('complete');
           }
-          updateStatus(tContent('doneMsg', { title: data.title }), false);
-          showNotification(tContent('doneToast', { title: data.title }), 'success');
+          const finalName = extractBaseName(data.output_path) || data.title;
+          updateStatus(tContent('doneMsg', { title: finalName }), false);
+          showNotification(tContent('doneToast', { title: finalName }), 'success');
           clearInterval(activeMonitorInterval);
           activeMonitorInterval = null;
         } else if (data.status === 'cancelled') {
@@ -797,6 +830,8 @@
 
   function isRenderablePlayer(video) {
     if (!video || !video.isConnected) return false;
+    if (dismissedVideos.has(video)) return false;
+    if (isYouTubePreviewPlayer(video)) return false;
     const style = window.getComputedStyle(video);
     if (style.display === 'none' || style.visibility === 'hidden' || parseFloat(style.opacity || '1') <= 0.05) {
       return false;
@@ -824,13 +859,17 @@
 
   function getVideoDefaultAnchor(video, btn) {
     const rect = video.getBoundingClientRect();
-    const btnW = btn.offsetWidth || 255;
+    const btnW = btn.offsetWidth || 268;
     const btnH = btn.offsetHeight || 36;
     const vh = window.innerHeight || document.documentElement?.clientHeight || 720;
     const vw = window.innerWidth || document.documentElement?.clientWidth || 1280;
+    // Anchor at top-left (outside just above video when space allows) so we NEVER block
+    // top-right Mute/CC/Close buttons or bottom playback controls.
+    const preferredTop = rect.top >= btnH + 14 ? rect.top - btnH - 6 : rect.top + 10;
+    const preferredLeft = rect.left + 10;
     return {
-      top: Math.max(8, Math.min(vh - btnH - 8, rect.top + 10)),
-      left: Math.max(8, Math.min(vw - btnW - 8, rect.right - btnW - 10)),
+      top: Math.max(8, Math.min(vh - btnH - 8, preferredTop)),
+      left: Math.max(8, Math.min(vw - btnW - 8, preferredLeft)),
     };
   }
 
@@ -845,10 +884,36 @@
         <path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/>
       </svg>
       <span class="idm-player-label">${tContent('btnText')}</span>
+      <span class="idm-player-dismiss" title="${tContent('dismissBtn')}" aria-label="${tContent('dismissBtn')}">&times;</span>
     `;
 
+    btn.addEventListener('mouseenter', () => {
+      hoveredButtons.add(btn);
+      hoverGraceUntil.set(video, Date.now() + 2000);
+    });
+    btn.addEventListener('mouseleave', () => {
+      hoveredButtons.delete(btn);
+      hoverGraceUntil.set(video, Date.now() + 1800);
+    });
+
+    const dismissEl = btn.querySelector('.idm-player-dismiss');
+    if (dismissEl) {
+      dismissEl.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        dismissedVideos.add(video);
+        hoveredButtons.delete(btn);
+        btn.remove();
+        videoButtons.delete(video);
+      });
+    }
+
     makeDraggableButton(btn, {
+      onDragMove: () => {
+        hoverGraceUntil.set(video, Date.now() + 2500);
+      },
       onDragEnd: (left, top) => {
+        hoverGraceUntil.set(video, Date.now() + 2500);
         const base = getVideoDefaultAnchor(video, btn);
         playerDragOffsets.set(video, {
           dx: left - base.left,
@@ -858,6 +923,7 @@
     });
 
     btn.addEventListener('click', async (e) => {
+      if (e.target && e.target.closest?.('.idm-player-dismiss')) return;
       e.preventDefault();
       e.stopPropagation();
       if (consumeJustDragged(btn)) return;
@@ -873,9 +939,10 @@
         return;
       }
 
-      const originalHtml = btn.innerHTML;
+      const labelEl = btn.querySelector('.idm-player-label');
+      const prevLabel = labelEl ? labelEl.textContent : tContent('btnText');
       btn.classList.add('idm-player-btn-busy');
-      btn.querySelector('.idm-player-label').textContent = tContent('openingBtn');
+      if (labelEl) labelEl.textContent = tContent('openingBtn');
 
       try {
         const ytEmbed = resolveEmbeddedYouTubeUrl();
@@ -907,13 +974,15 @@
       setTimeout(() => {
         if (btn.isConnected) {
           btn.classList.remove('idm-player-btn-busy');
-          btn.innerHTML = originalHtml;
+          const curLabel = btn.querySelector('.idm-player-label');
+          if (curLabel) curLabel.textContent = prevLabel || tContent('btnText');
         }
       }, 1200);
     });
 
     video.addEventListener('mouseenter', () => {
       lastHoveredVideo = video;
+      hoverGraceUntil.set(video, Date.now() + 1800);
       refreshUniversalButtons();
     });
 
@@ -943,9 +1012,17 @@
     });
 
     const visibleSet = new Set(videos.slice(0, 3));
+    const now = Date.now();
 
     for (const [video, btn] of videoButtons.entries()) {
       if (!visibleSet.has(video)) {
+        // Keep button alive while hovered, dragging, or inside hover grace window
+        const isProtected =
+          !dismissedVideos.has(video) &&
+          (btn.classList.contains('idm-dragging') ||
+            hoveredButtons.has(btn) ||
+            (video.isConnected && (hoverGraceUntil.get(video) || 0) > now));
+        if (isProtected) continue;
         btn.remove();
         videoButtons.delete(video);
       }
@@ -965,7 +1042,7 @@
         container.appendChild(btn);
       }
 
-      if (btn.classList.contains('idm-dragging')) continue;
+      if (btn.classList.contains('idm-dragging') || hoveredButtons.has(btn)) continue;
 
       const labelEl = btn.querySelector('.idm-player-label');
       if (labelEl && !btn.classList.contains('idm-player-btn-busy')) {
@@ -1097,6 +1174,7 @@
 
     chrome.runtime.sendMessage({
       type: 'DOWNLOAD',
+      fromClickIntercept: true,
       url: href,
       pageUrl: window.location.href,
       frameUrl: window.location.href,

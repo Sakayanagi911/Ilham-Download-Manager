@@ -9,18 +9,89 @@
 
 const SERVER_URLS = ['http://127.0.0.1:5000', 'http://localhost:5000'];
 let lastSyncTime = 0;
+let lastHealthOkAt = 0;
 let autoInterceptDownloads = true;
 const handledBrowserDownloadIds = new Set();
+const downloadDecisions = new Map(); // downloadId -> 'pending' | 'intercepted' | 'pass'
+const pendingFilenameSuggests = new Map(); // downloadId -> { suggest, timer }
+const recentInterceptedUrls = new Map(); // normalizedUrl -> timestamp (ms)
+const RECENT_INTERCEPT_TTL_MS = 6000;
 
-if (chrome.storage?.local) {
-  chrome.storage.local.get({ autoInterceptDownloads: true }, (res) => {
-    autoInterceptDownloads = res.autoInterceptDownloads !== false;
-  });
-  chrome.storage.onChanged?.addListener((changes, area) => {
-    if (area === 'local' && changes.autoInterceptDownloads) {
-      autoInterceptDownloads = changes.autoInterceptDownloads.newValue !== false;
+const storageReadyPromise = new Promise((resolve) => {
+  if (chrome.storage?.local) {
+    chrome.storage.local.get({ autoInterceptDownloads: true }, (res) => {
+      autoInterceptDownloads = res.autoInterceptDownloads !== false;
+      resolve();
+    });
+    chrome.storage.onChanged?.addListener((changes, area) => {
+      if (area === 'local' && changes.autoInterceptDownloads) {
+        autoInterceptDownloads = changes.autoInterceptDownloads.newValue !== false;
+      }
+    });
+  } else {
+    resolve();
+  }
+});
+
+function normalizeUrlForDedup(rawUrl) {
+  const s = String(rawUrl || '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    u.hash = '';
+    return u.toString();
+  } catch {
+    return s;
+  }
+}
+
+function pruneRecentInterceptedUrls() {
+  const now = Date.now();
+  for (const [k, ts] of recentInterceptedUrls.entries()) {
+    if (now - ts > RECENT_INTERCEPT_TTL_MS) {
+      recentInterceptedUrls.delete(k);
     }
-  });
+  }
+}
+
+function markUrlIntercepted(rawUrl) {
+  const key = normalizeUrlForDedup(rawUrl);
+  if (!key) return;
+  pruneRecentInterceptedUrls();
+  recentInterceptedUrls.set(key, Date.now());
+}
+
+function unmarkUrlIntercepted(rawUrl) {
+  const key = normalizeUrlForDedup(rawUrl);
+  if (key) recentInterceptedUrls.delete(key);
+}
+
+function wasRecentlyIntercepted(rawUrl) {
+  const key = normalizeUrlForDedup(rawUrl);
+  if (!key) return false;
+  pruneRecentInterceptedUrls();
+  const ts = recentInterceptedUrls.get(key);
+  return Boolean(ts && Date.now() - ts <= RECENT_INTERCEPT_TTL_MS);
+}
+
+function setDownloadDecision(id, state) {
+  downloadDecisions.set(id, state);
+  if (downloadDecisions.size > 250) {
+    const oldest = downloadDecisions.keys().next().value;
+    downloadDecisions.delete(oldest);
+  }
+}
+
+function releasePendingFilename(id, callSuggest = false) {
+  const entry = pendingFilenameSuggests.get(id);
+  if (!entry) return;
+  pendingFilenameSuggests.delete(id);
+  clearTimeout(entry.timer);
+  if (callSuggest) {
+    try {
+      entry.suggest();
+    } catch {}
+  }
 }
 
 async function serverFetch(path, options = {}, timeoutMs = 0) {
@@ -45,12 +116,14 @@ async function serverFetch(path, options = {}, timeoutMs = 0) {
   throw lastErr || new Error('Server unreachable');
 }
 
-async function checkServerHealthFast(timeoutMs = 550) {
+async function checkServerHealthFast(timeoutMs = 1600) {
   try {
     const res = await serverFetch('/health', {}, timeoutMs);
     if (!res.ok) return false;
     const data = await res.json();
-    return data && data.status === 'ok';
+    const ok = Boolean(data && data.status === 'ok');
+    if (ok) lastHealthOkAt = Date.now();
+    return ok;
   } catch {
     return false;
   }
@@ -233,7 +306,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     // Clear sniffed streams from previous page URL when navigating to a new page
     tabMediaMap.delete(tabId);
   }
-  if (changeInfo.status === 'complete' && tab && tab.url && tab.url.includes('youtube.com')) {
+  if (changeInfo.status === 'complete' && tab && !tab.incognito && tab.url && tab.url.includes('youtube.com')) {
     syncCookiesToServer(false, [tab.url]);
   }
 });
@@ -276,6 +349,24 @@ function extractDomainsFromUrl(rawUrl) {
   return domains;
 }
 
+async function resolveCookieStoreId(tabId = null, isIncognito = false) {
+  try {
+    const stores = await chrome.cookies.getAllCookieStores();
+    if (tabId != null && tabId >= 0) {
+      const byTab = stores.find((s) => Array.isArray(s.tabIds) && s.tabIds.includes(tabId));
+      if (byTab) return byTab.id;
+    }
+    if (isIncognito) {
+      const incStore = stores.find((s) => s.id && s.id !== '0');
+      return incStore ? incStore.id : null;
+    }
+    const defStore = stores.find((s) => s.id === '0');
+    return defStore ? defStore.id : undefined;
+  } catch {
+    return isIncognito ? null : undefined;
+  }
+}
+
 async function getCookiesByFilter(filter) {
   const results = [];
   try {
@@ -289,7 +380,17 @@ async function getCookiesByFilter(filter) {
   return results;
 }
 
-async function collectCookiesForUrls(urls = []) {
+async function collectCookiesForUrls(urls = [], options = {}) {
+  const isIncognito = Boolean(options.isIncognito);
+  const storeId = options.storeId !== undefined
+    ? options.storeId
+    : await resolveCookieStoreId(options.tabId ?? null, isIncognito);
+
+  // Strict privacy isolation: never leak normal-profile cookies ('0') into an Incognito download
+  if (isIncognito && (!storeId || storeId === '0')) {
+    return { count: 0, cookiesTxt: '' };
+  }
+
   const domains = new Set(['youtube.com', 'google.com']);
   const validUrls = [];
 
@@ -302,9 +403,10 @@ async function collectCookiesForUrls(urls = []) {
     }
   }
 
+  const storeFilter = storeId ? { storeId } : {};
   const queries = [
-    ...Array.from(domains).map((domain) => getCookiesByFilter({ domain })),
-    ...validUrls.map((url) => getCookiesByFilter({ url })),
+    ...Array.from(domains).map((domain) => getCookiesByFilter({ domain, ...storeFilter })),
+    ...validUrls.map((url) => getCookiesByFilter({ url, ...storeFilter })),
   ];
 
   const chunks = await Promise.all(queries);
@@ -321,7 +423,7 @@ async function collectCookiesForUrls(urls = []) {
   const all = Array.from(dedup.values());
   return {
     count: all.length,
-    cookiesTxt: formatNetscapeCookies(all),
+    cookiesTxt: all.length ? formatNetscapeCookies(all) : '',
   };
 }
 
@@ -458,18 +560,69 @@ function resumeChromeDownload(id) {
   });
 }
 
-function cancelAndEraseChromeDownload(id) {
+function purgeIfCompletedAndErase(id) {
   try {
-    chrome.downloads.cancel(id, () => {
+    chrome.downloads.search({ id }, (items) => {
       void chrome.runtime.lastError;
-      chrome.downloads.erase({ id }, () => void chrome.runtime.lastError);
+      const item = Array.isArray(items) ? items[0] : null;
+      if (item && item.state === 'complete') {
+        chrome.downloads.removeFile(id, () => {
+          void chrome.runtime.lastError;
+          chrome.downloads.erase({ id }, () => void chrome.runtime.lastError);
+        });
+      } else {
+        chrome.downloads.erase({ id }, () => void chrome.runtime.lastError);
+      }
     });
   } catch {}
 }
 
+function cancelAndPurgeChromeDownload(id) {
+  setDownloadDecision(id, 'intercepted');
+  try {
+    chrome.downloads.cancel(id, () => {
+      void chrome.runtime.lastError;
+      releasePendingFilename(id, false);
+      purgeIfCompletedAndErase(id);
+      // Second safety sweep in case Chrome finished committing the file concurrently
+      setTimeout(() => purgeIfCompletedAndErase(id), 450);
+    });
+  } catch {
+    releasePendingFilename(id, false);
+  }
+}
+
+// Hold browser filename commit while interception is in flight so fast files
+// never finish saving into Chrome's default folder before handoff completes.
+if (chrome.downloads?.onDeterminingFilename) {
+  chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
+    if (!autoInterceptDownloads || shouldIgnoreBrowserDownload(item)) {
+      return false;
+    }
+    const decision = downloadDecisions.get(item.id);
+    if (decision === 'pass') {
+      return false;
+    }
+    if (decision === 'intercepted') {
+      cancelAndPurgeChromeDownload(item.id);
+      return true;
+    }
+
+    const timer = setTimeout(() => {
+      releasePendingFilename(item.id, true);
+    }, 4500);
+    pendingFilenameSuggests.set(item.id, { suggest, timer });
+    return true;
+  });
+}
+
 if (chrome.downloads?.onCreated) {
-  chrome.downloads.onCreated.addListener(async (item) => {
-    if (!autoInterceptDownloads || shouldIgnoreBrowserDownload(item)) return;
+  chrome.downloads.onCreated.addListener((item) => {
+    if (shouldIgnoreBrowserDownload(item)) {
+      setDownloadDecision(item.id, 'pass');
+      releasePendingFilename(item.id, true);
+      return;
+    }
     if (handledBrowserDownloadIds.has(item.id)) return;
     handledBrowserDownloadIds.add(item.id);
     if (handledBrowserDownloadIds.size > 200) {
@@ -477,46 +630,82 @@ if (chrome.downloads?.onCreated) {
       handledBrowserDownloadIds.delete(oldest);
     }
 
-    await pauseChromeDownload(item.id);
-    let handedOff = false;
+    // Pause synchronously on tick 0 BEFORE any await to stop fast files racing ahead
+    setDownloadDecision(item.id, 'pending');
     try {
-      const online = await checkServerHealthFast(650);
-      if (!online) return;
+      chrome.downloads.pause(item.id, () => void chrome.runtime.lastError);
+    } catch {}
+
+    (async () => {
+      await storageReadyPromise;
+
+      if (!autoInterceptDownloads) {
+        setDownloadDecision(item.id, 'pass');
+        releasePendingFilename(item.id, true);
+        await resumeChromeDownload(item.id);
+        return;
+      }
 
       const targetUrl = item.finalUrl || item.url;
-      const referer = item.referrer || '';
-      const { category, ext, titleHint } = classifyFromDownloadItem(item);
-      const { cookiesTxt } = await collectCookiesForUrls([referer, targetUrl]);
-
-      const res = await serverFetch('/download', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          url: targetUrl,
-          media_url: '',
-          page_title: titleHint,
-          referer,
-          user_agent: navigator.userAgent,
-          quality: 'best',
-          format: category === 'video' ? 'mp4_h264' : 'Original',
-          media_category: category,
-          detected_ext: ext,
-          cookies_txt: cookiesTxt,
-        }),
-      }, 2500);
-
-      const data = await res.json();
-      if (data && data.success) {
-        handedOff = true;
-        cancelAndEraseChromeDownload(item.id);
+      // Deduplicate: if content.js already intercepted this exact URL moments ago,
+      // silently cancel & purge Chrome's duplicate without opening a second prompt!
+      if (wasRecentlyIntercepted(item.url) || wasRecentlyIntercepted(targetUrl)) {
+        cancelAndPurgeChromeDownload(item.id);
+        return;
       }
-    } catch {
-      // Fall through cleanly to finally -> resume Chrome download
-    } finally {
-      if (!handedOff) {
-        await resumeChromeDownload(item.id);
+
+      let handedOff = false;
+      markUrlIntercepted(item.url);
+      markUrlIntercepted(targetUrl);
+
+      try {
+        const recentlyHealthy = Date.now() - lastHealthOkAt < 2500;
+        if (!recentlyHealthy) {
+          const online = await checkServerHealthFast(1600);
+          if (!online) return;
+        }
+
+        const isIncognito = Boolean(item.incognito);
+        const referer = item.referrer || '';
+        const { category, ext, titleHint } = classifyFromDownloadItem(item);
+        const { cookiesTxt } = await collectCookiesForUrls([referer, targetUrl], { isIncognito });
+
+        const res = await serverFetch('/download', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            url: targetUrl,
+            media_url: '',
+            page_title: titleHint,
+            referer,
+            user_agent: navigator.userAgent,
+            quality: 'best',
+            format: category === 'video' ? 'mp4_h264' : 'Original',
+            media_category: category,
+            detected_ext: ext,
+            cookies_txt: cookiesTxt,
+            incognito: isIncognito,
+          }),
+        }, 3200);
+
+        const data = await res.json();
+        if (data && data.success) {
+          lastHealthOkAt = Date.now();
+          handedOff = true;
+          cancelAndPurgeChromeDownload(item.id);
+        }
+      } catch {
+        // Fall through cleanly to finally -> release & resume Chrome download
+      } finally {
+        if (!handedOff) {
+          unmarkUrlIntercepted(item.url);
+          unmarkUrlIntercepted(targetUrl);
+          setDownloadDecision(item.id, 'pass');
+          releasePendingFilename(item.id, true);
+          await resumeChromeDownload(item.id);
+        }
       }
-    }
+    })();
   });
 }
 
@@ -535,7 +724,7 @@ function registerContextMenus() {
 
 // Sync on install / browser startup
 chrome.runtime.onInstalled.addListener(() => {
-  console.log('Ilham Download Manager v1.0.3 installed!');
+  console.log('Ilham Download Manager v1.0.4 installed!');
   registerContextMenus();
   syncCookiesToServer(true);
 });
@@ -563,7 +752,11 @@ if (chrome.contextMenus) {
     }
 
     try {
-      const { cookiesTxt } = await collectCookiesForUrls([referer, targetUrl]);
+      const isIncognito = Boolean(tab?.incognito);
+      const { cookiesTxt } = await collectCookiesForUrls([referer, targetUrl], {
+        tabId: tab?.id,
+        isIncognito,
+      });
       await serverFetch('/download', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -578,6 +771,7 @@ if (chrome.contextMenus) {
           media_category: category,
           detected_ext: ext,
           cookies_txt: cookiesTxt,
+          incognito: isIncognito,
         }),
       });
     } catch (err) {
@@ -590,6 +784,10 @@ if (chrome.contextMenus) {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'SYNC_COOKIES') {
+    if (sender?.tab?.incognito || message.incognito) {
+      sendResponse({ ok: true, skipped: true, incognito: true });
+      return false;
+    }
     const urls = [sender?.tab?.url, ...(message.urls || [])].filter(Boolean);
     syncCookiesToServer(true, urls)
       .then((res) => sendResponse(res))
@@ -605,9 +803,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === 'DOWNLOAD') {
     (async () => {
+      const targetReqUrl = message.url || message.pageUrl || sender?.tab?.url || '';
+      if (message.fromClickIntercept) {
+        markUrlIntercepted(targetReqUrl);
+      }
       try {
         const tabId = message.tabId ?? sender?.tab?.id;
         const frameId = sender?.frameId;
+        const isIncognito = Boolean(message.incognito || sender?.tab?.incognito);
         const topUrl = message.pageUrl || sender?.tab?.url || message.url;
         const frameUrl = message.frameUrl || sender?.url || message.url;
 
@@ -620,7 +823,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         const pageTitle = (message.pageTitle || sender?.tab?.title || '').trim();
         const referer = frameUrl || topUrl;
-        const { cookiesTxt } = await collectCookiesForUrls([topUrl, frameUrl, mediaUrl]);
+        const { cookiesTxt } = await collectCookiesForUrls([topUrl, frameUrl, mediaUrl], {
+          tabId,
+          isIncognito,
+        });
 
         const res = await serverFetch('/download', {
           method: 'POST',
@@ -636,11 +842,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             media_category: message.mediaCategory || '',
             detected_ext: message.detectedExt || '',
             cookies_txt: cookiesTxt,
+            incognito: isIncognito,
           }),
         });
         const data = await res.json();
+        if (data && data.success) {
+          lastHealthOkAt = Date.now();
+          markUrlIntercepted(message.url || topUrl);
+          if (mediaUrl) markUrlIntercepted(mediaUrl);
+        } else if (message.fromClickIntercept) {
+          unmarkUrlIntercepted(targetReqUrl);
+        }
         sendResponse(data);
       } catch (err) {
+        if (message.fromClickIntercept) {
+          unmarkUrlIntercepted(targetReqUrl);
+        }
         sendResponse({ error: err.message });
       }
     })();
@@ -650,11 +867,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'RESUME_DOWNLOAD') {
     (async () => {
       try {
-        const { cookiesTxt } = await collectCookiesForUrls([sender?.tab?.url]);
+        const isIncognito = Boolean(message.incognito || sender?.tab?.incognito);
+        const { cookiesTxt } = await collectCookiesForUrls([sender?.tab?.url], {
+          tabId: sender?.tab?.id,
+          isIncognito,
+        });
         const res = await serverFetch(`/resume/${message.downloadId}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cookies_txt: cookiesTxt }),
+          body: JSON.stringify({ cookies_txt: cookiesTxt, incognito: isIncognito }),
         });
         const data = await res.json();
         sendResponse(data);
@@ -720,9 +941,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === 'GET_INTERCEPT_STATE') {
-    checkServerHealthFast(650).then((online) => {
-      sendResponse({ enabled: autoInterceptDownloads, online });
-    });
+    storageReadyPromise
+      .then(() => checkServerHealthFast(1200))
+      .then((online) => {
+        sendResponse({ enabled: autoInterceptDownloads, online });
+      });
     return true;
   }
 

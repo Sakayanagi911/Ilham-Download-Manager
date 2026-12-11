@@ -13,7 +13,7 @@ use crate::classify;
 use crate::downloader;
 use crate::models::{APP_VERSION, DownloadRecord, DownloadRequest, PromptPayload};
 use crate::paths;
-use crate::state::AppState;
+use crate::state::{now_ms, AppState};
 use crate::tools;
 
 async fn private_network_headers(req: Request<axum::body::Body>, next: Next) -> Response {
@@ -114,7 +114,7 @@ async fn handle_sync_cookies(
     if count > 0 {
         state.emit_ui("cookies:updated", json!({ "synced": true, "count": count }));
     }
-    Json(json!({ "ok": true, "count": count }))
+    Json(json!({ "success": count > 0, "ok": true, "count": count }))
 }
 
 async fn handle_download(
@@ -129,14 +129,20 @@ async fn handle_download(
         );
     }
 
-    if let Some(cookies) = &req.cookies_txt {
-        if !cookies.trim().is_empty() {
-            let count = paths::write_cookies_txt(&state.data_dir, cookies);
-            if count > 0 {
-                state.emit_ui("cookies:updated", json!({ "synced": true, "count": count }));
+    let is_incognito = req.incognito;
+    let session_cookies_txt = if is_incognito {
+        req.cookies_txt.clone().unwrap_or_default()
+    } else {
+        if let Some(cookies) = &req.cookies_txt {
+            if !cookies.trim().is_empty() {
+                let count = paths::write_cookies_txt(&state.data_dir, cookies);
+                if count > 0 {
+                    state.emit_ui("cookies:updated", json!({ "synced": true, "count": count }));
+                }
             }
         }
-    }
+        String::new()
+    };
 
     let settings = state.get_settings();
     let (detected_cat, detected_ext_auto) = classify::classify_media_url(&url, &req.media_url);
@@ -177,11 +183,14 @@ async fn handle_download(
     } else {
         req.format.trim().to_string()
     };
-    let browser = req
-        .browser
-        .clone()
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| settings.browser.clone());
+    let browser = if is_incognito {
+        "None".to_string()
+    } else {
+        req.browser
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| settings.browser.clone())
+    };
     let save_folder = req
         .save_folder
         .clone()
@@ -234,9 +243,35 @@ async fn handle_download(
         resumable: false,
         segments: settings.segments,
         created_at: String::new(),
+        incognito: is_incognito,
+        started_at_ms: 0,
+        finished_at_ms: 0,
+        session_cookies_txt: session_cookies_txt.clone(),
     });
 
     if settings.auto_open_idm {
+        // Kick off background pre-probe IMMEDIATELY so metadata finishes before user clicks Start Download!
+        let st_probe = state.clone();
+        let url_p = url.clone();
+        let media_p = req.media_url.clone();
+        let title_p = req.page_title.clone();
+        let ref_p = req.referer.clone();
+        let ua_p = req.user_agent.clone();
+        let sc_p = session_cookies_txt;
+        tokio::spawn(async move {
+            let _ = downloader::probe_resource_cached(
+                &st_probe,
+                &url_p,
+                &media_p,
+                &title_p,
+                &ref_p,
+                &ua_p,
+                is_incognito,
+                &sc_p,
+            )
+            .await;
+        });
+
         state.wake_main_window();
         state.emit_ui(
             "idm:open-prompt",
@@ -255,6 +290,7 @@ async fn handle_download(
                 media_category: category,
                 detected_ext,
                 category_locked,
+                incognito: is_incognito,
             },
         );
     } else {
@@ -279,10 +315,14 @@ async fn handle_download(
     )
 }
 
-async fn handle_pause(State(state): State<Arc<AppState>>, AxumPath(id): AxumPath<u64>) -> Json<Value> {
+async fn handle_pause(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<u64>,
+) -> Json<Value> {
     if let Some(ctrl) = state.get_control(id) {
         ctrl.request_pause();
     }
+    let fin = now_ms();
     state.update_download_persist(id, |r| {
         if matches!(
             r.status.as_str(),
@@ -291,6 +331,7 @@ async fn handle_pause(State(state): State<Arc<AppState>>, AxumPath(id): AxumPath
             r.status = "paused".to_string();
             r.speed.clear();
             r.eta.clear();
+            r.finished_at_ms = fin;
         }
     });
     Json(json!({ "success": true, "ok": true, "id": id }))
@@ -301,12 +342,19 @@ async fn handle_resume(
     AxumPath(id): AxumPath<u64>,
     body: Option<Json<Value>>,
 ) -> Json<Value> {
+    let is_incognito = state.get_download(id).map(|r| r.incognito).unwrap_or(false);
     if let Some(Json(v)) = body {
         if let Some(raw) = v.get("cookies_txt").and_then(|c| c.as_str()) {
             if !raw.trim().is_empty() {
-                let count = paths::write_cookies_txt(&state.data_dir, raw);
-                if count > 0 {
-                    state.emit_ui("cookies:updated", json!({ "synced": true, "count": count }));
+                if is_incognito {
+                    state.update_download_progress(id, |r| {
+                        r.session_cookies_txt = raw.to_string();
+                    });
+                } else {
+                    let count = paths::write_cookies_txt(&state.data_dir, raw);
+                    if count > 0 {
+                        state.emit_ui("cookies:updated", json!({ "synced": true, "count": count }));
+                    }
                 }
             }
         }
@@ -319,19 +367,27 @@ async fn handle_resume(
     }
 }
 
-async fn handle_cancel(State(state): State<Arc<AppState>>, AxumPath(id): AxumPath<u64>) -> Json<Value> {
+async fn handle_cancel(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<u64>,
+) -> Json<Value> {
     if let Some(ctrl) = state.get_control(id) {
         ctrl.request_cancel();
     }
+    let fin = now_ms();
     state.update_download_persist(id, |r| {
         r.status = "cancelled".to_string();
         r.speed.clear();
         r.eta.clear();
+        r.finished_at_ms = fin;
     });
     Json(json!({ "success": true, "ok": true, "id": id }))
 }
 
-async fn handle_remove(State(state): State<Arc<AppState>>, AxumPath(id): AxumPath<u64>) -> Json<Value> {
+async fn handle_remove(
+    State(state): State<Arc<AppState>>,
+    AxumPath(id): AxumPath<u64>,
+) -> Json<Value> {
     let removed = state.remove_download(id);
     Json(json!({ "success": removed, "ok": removed, "id": id }))
 }
@@ -347,7 +403,6 @@ async fn handle_status(State(state): State<Arc<AppState>>) -> Json<Value> {
         .into_iter()
         .map(to_extension_record)
         .collect();
-    // Extension popup expects oldest-to-newest array and slices the last 8 reversed
     downloads.reverse();
     Json(json!(downloads))
 }
@@ -413,7 +468,7 @@ async fn handle_post_settings(
         cur.auto_open_idm = v;
     }
     if let Some(v) = src.get("segments").and_then(|v| v.as_u64()) {
-        cur.segments = (v as u8).clamp(1, 8);
+        cur.segments = (v as u8).clamp(1, 16);
     }
     if let Some(startup) = body
         .get("launch_on_startup")
@@ -468,10 +523,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_api_health_settings_prompt_and_remove() {
-        let tmp_dir = std::env::temp_dir().join(format!(
-            "idm_test_{}",
-            uuid::Uuid::new_v4()
-        ));
+        let tmp_dir = std::env::temp_dir().join(format!("idm_test_{}", uuid::Uuid::new_v4()));
         let state = AppState::new(tmp_dir.clone());
         let app = build_router(state.clone());
 
@@ -484,7 +536,6 @@ mod tests {
         let base = format!("http://{addr}");
         let client = reqwest::Client::new();
 
-        // 1. /health
         let health: Value = client
             .get(format!("{base}/health"))
             .send()
@@ -498,10 +549,9 @@ mod tests {
         assert_eq!(health["engine"], "rust-tauri");
         assert_eq!(health["language"], "en");
 
-        // 2. /settings partial update
         let updated: Value = client
             .post(format!("{base}/settings"))
-            .json(&json!({ "language": "id", "segments": 6 }))
+            .json(&json!({ "language": "id", "segments": 12 }))
             .send()
             .await
             .unwrap()
@@ -509,9 +559,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(updated["settings"]["language"], "id");
-        assert_eq!(updated["settings"]["segments"], 6);
+        assert_eq!(updated["settings"]["segments"], 12);
 
-        // 3. /download with auto_open_idm=true -> awaiting_confirm, verify /status array & DELETE /remove/:id
         let dl: Value = client
             .post(format!("{base}/download"))
             .json(&json!({
@@ -555,11 +604,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_spawn_download_from_non_tokio_thread_succeeds() {
-        let tmp_dir = std::env::temp_dir().join(format!(
-            "idm_dl_test_{}",
-            uuid::Uuid::new_v4()
-        ));
+    async fn test_spawn_download_incognito_timer_and_preprobe() {
+        let tmp_dir = std::env::temp_dir().join(format!("idm_dl_test_{}", uuid::Uuid::new_v4()));
         let save_dir = tmp_dir.join("downloads");
         std::fs::create_dir_all(&save_dir).unwrap();
 
@@ -579,11 +625,28 @@ mod tests {
         });
 
         let state = AppState::new(tmp_dir.clone());
+        let target_url = format!("http://{addr}/sample.bin");
+
+        // Pre-probe caches metadata before download starts
+        let probed = downloader::probe_resource_cached(
+            &state,
+            &target_url,
+            "",
+            "",
+            "",
+            "",
+            true,
+            "",
+        )
+        .await;
+        assert!(probed.ok);
+        assert_eq!(probed.total_bytes, (16 * 1024) as u64);
+
         let rec = state.insert_download(DownloadRecord {
             id: 0,
-            url: format!("http://{addr}/sample.bin"),
+            url: target_url,
             media_url: String::new(),
-            title: "sample.bin".to_string(),
+            title: "placeholder".to_string(),
             page_title: String::new(),
             referer: String::new(),
             user_agent: String::new(),
@@ -591,7 +654,7 @@ mod tests {
             format: "Original".to_string(),
             browser: "None".to_string(),
             save_folder: save_dir.to_string_lossy().to_string(),
-            custom_filename: "sample".to_string(),
+            custom_filename: "secret_file".to_string(),
             category: "file".to_string(),
             detected_ext: "bin".to_string(),
             category_locked: true,
@@ -605,12 +668,15 @@ mod tests {
             error: String::new(),
             output_path: String::new(),
             resumable: false,
-            segments: 4,
+            segments: 8,
             created_at: String::new(),
+            incognito: true,
+            started_at_ms: 0,
+            finished_at_ms: 0,
+            session_cookies_txt: String::new(),
         });
 
         // Call spawn_download from a plain OS thread (outside Tokio runtime!)
-        // to prove it never panics like a sync Tauri command would.
         let state_bg = state.clone();
         let dl_id = rec.id;
         std::thread::spawn(move || {
@@ -626,6 +692,11 @@ mod tests {
                 if cur.status == "completed" {
                     let disk = std::fs::read(&cur.output_path).unwrap();
                     assert_eq!(disk, payload);
+                    assert_eq!(cur.title, "secret_file.bin");
+                    assert!(cur.started_at_ms > 0);
+                    assert!(cur.finished_at_ms >= cur.started_at_ms);
+                    // Incognito download must NOT appear in history or queue.json
+                    assert!(state.list_history().is_empty());
                     completed = true;
                     break;
                 }

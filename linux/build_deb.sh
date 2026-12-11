@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$APP_DIR"
-VERSION="1.0.3"
+VERSION="1.0.4"
 ARCH="$(dpkg --print-architecture 2>/dev/null || echo amd64)"
 PKG_ROOT="$APP_DIR/build_deb"
 OUT_DIR="$APP_DIR/installer_output"
@@ -37,7 +37,7 @@ Version=1.0
 Type=Application
 Name=Ilham Download Manager
 GenericName=Download Manager
-Comment=Lightweight Rust + Tauri 2 Media & Multi-Segment Downloader (v1.0.3)
+Comment=Lightweight Rust + Tauri 2 Media & Multi-Segment Downloader (v1.0.4)
 Exec=/opt/ilham-download-manager/IlhamDownloadManager
 Icon=ilham-download-manager
 Terminal=false
@@ -56,9 +56,9 @@ Recommends: ffmpeg
 Maintainer: Sakayanagi911 <ilhamgenshin911@gmail.com>
 Description: Ultra-Lightweight Rust + Tauri 2 Download Manager for Linux
  Native Rust + Tauri 2 desktop download manager supporting 4K H.264 video,
- 1x-8x multi-segment parallel HTTP downloads, pure-Rust image conversion,
- auto-managed yt-dlp & FFmpeg engine, integrated Port 5000 server, and
- Chrome/Brave/Edge/Chromium browser extension.
+ 1x-16x multi-segment parallel HTTP downloads, instant pre-probing, Incognito
+ privacy downloads, pure-Rust image conversion, auto-managed yt-dlp & FFmpeg
+ engine, integrated Port 5000 server, and Chrome/Brave/Edge/Chromium extension.
 EOF
 
 chmod 755 "$PKG_ROOT/DEBIAN"

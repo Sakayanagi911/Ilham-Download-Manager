@@ -16,7 +16,7 @@ use crate::models::{
     APP_VERSION, AppSettings, BootstrapPayload, DownloadRecord, ProbeResult, PromptPayload,
     ToolsStatus,
 };
-use crate::state::AppState;
+use crate::state::{now_ms, AppState};
 
 const SERVER_PORT: u16 = 5000;
 
@@ -37,6 +37,7 @@ fn cmd_bootstrap(state: State<'_, Arc<AppState>>) -> BootstrapPayload {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn cmd_probe_url(
     state: State<'_, Arc<AppState>>,
     url: String,
@@ -44,14 +45,24 @@ async fn cmd_probe_url(
     page_title: Option<String>,
     referer: Option<String>,
     user_agent: Option<String>,
+    download_id: Option<u64>,
+    incognito: Option<bool>,
 ) -> Result<ProbeResult, String> {
-    Ok(downloader::probe_resource(
+    let is_incognito = incognito.unwrap_or(false);
+    let session_cookies = download_id
+        .and_then(|id| state.get_download(id))
+        .map(|r| r.session_cookies_txt)
+        .unwrap_or_default();
+
+    Ok(downloader::probe_resource_cached(
         state.inner(),
         &url,
         media_url.as_deref().unwrap_or(""),
         page_title.as_deref().unwrap_or(""),
         referer.as_deref().unwrap_or(""),
         user_agent.as_deref().unwrap_or(""),
+        is_incognito,
+        &session_cookies,
     )
     .await)
 }
@@ -62,11 +73,13 @@ fn cmd_create_prompt_from_url(
     url: String,
     quality: Option<String>,
     format: Option<String>,
+    incognito: Option<bool>,
 ) -> Result<PromptPayload, String> {
     let clean_url = url.trim().to_string();
     if clean_url.is_empty() {
         return Err("URL is empty".to_string());
     }
+    let is_incognito = incognito.unwrap_or(false);
     let settings = state.get_settings();
     let (cat, ext) = classify::classify_media_url(&clean_url, "");
     let category = if cat == "unknown" {
@@ -87,6 +100,23 @@ fn cmd_create_prompt_from_url(
         "Original".to_string()
     };
 
+    // Start pre-probe immediately in background
+    let st_bg = state.inner().clone();
+    let url_bg = clean_url.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = downloader::probe_resource_cached(
+            &st_bg,
+            &url_bg,
+            "",
+            "",
+            "",
+            "",
+            is_incognito,
+            "",
+        )
+        .await;
+    });
+
     Ok(PromptPayload {
         download_id: None,
         url: clean_url,
@@ -96,12 +126,17 @@ fn cmd_create_prompt_from_url(
         user_agent: String::new(),
         quality: chosen_quality,
         format: chosen_format,
-        browser: settings.browser,
+        browser: if is_incognito {
+            "None".to_string()
+        } else {
+            settings.browser
+        },
         save_folder: settings.download_folder,
         custom_filename: String::new(),
         media_category: category,
         detected_ext: ext,
         category_locked: false,
+        incognito: is_incognito,
     })
 }
 
@@ -115,17 +150,21 @@ async fn cmd_confirm_download(
         return Err("URL is empty".to_string());
     }
     let settings = state.get_settings();
+    let is_incognito = payload.incognito;
     let save_folder = if payload.save_folder.trim().is_empty() {
         settings.download_folder.clone()
     } else {
         payload.save_folder.trim().to_string()
     };
-    let browser = if payload.browser.trim().is_empty() {
+    let browser = if is_incognito {
+        "None".to_string()
+    } else if payload.browser.trim().is_empty() {
         settings.browser.clone()
     } else {
         payload.browser.trim().to_string()
     };
-    let category = if payload.media_category.trim().is_empty() || payload.media_category == "unknown" {
+    let category = if payload.media_category.trim().is_empty() || payload.media_category == "unknown"
+    {
         "video".to_string()
     } else {
         payload.media_category.trim().to_lowercase()
@@ -169,6 +208,7 @@ async fn cmd_confirm_download(
             r.custom_filename = payload.custom_filename.clone();
             r.category = category.clone();
             r.detected_ext = payload.detected_ext.clone();
+            r.incognito = is_incognito;
             r.status = "queued".to_string();
             r.segments = settings.segments;
         }) {
@@ -244,6 +284,10 @@ fn build_new_record(
         resumable: false,
         segments,
         created_at: String::new(),
+        incognito: payload.incognito,
+        started_at_ms: 0,
+        finished_at_ms: 0,
+        session_cookies_txt: String::new(),
     }
 }
 
@@ -251,6 +295,10 @@ fn build_new_record(
 fn cmd_dismiss_prompt(state: State<'_, Arc<AppState>>, download_id: Option<u64>) -> bool {
     if let Some(id) = download_id {
         if let Some(rec) = state.get_download(id) {
+            if rec.incognito {
+                let key = downloader::probe_cache_key(&rec.url, &rec.media_url, true);
+                state.invalidate_cached_probe(&key);
+            }
             if rec.status == "awaiting_confirm" {
                 return state.remove_download(id);
             }
@@ -264,6 +312,7 @@ fn cmd_pause_download(state: State<'_, Arc<AppState>>, id: u64) {
     if let Some(ctrl) = state.get_control(id) {
         ctrl.request_pause();
     }
+    let fin = now_ms();
     state.update_download_persist(id, |r| {
         if matches!(
             r.status.as_str(),
@@ -272,6 +321,7 @@ fn cmd_pause_download(state: State<'_, Arc<AppState>>, id: u64) {
             r.status = "paused".to_string();
             r.speed.clear();
             r.eta.clear();
+            r.finished_at_ms = fin;
         }
     });
 }
@@ -289,10 +339,12 @@ fn cmd_cancel_download(state: State<'_, Arc<AppState>>, id: u64) {
     if let Some(ctrl) = state.get_control(id) {
         ctrl.request_cancel();
     }
+    let fin = now_ms();
     state.update_download_persist(id, |r| {
         r.status = "cancelled".to_string();
         r.speed.clear();
         r.eta.clear();
+        r.finished_at_ms = fin;
     });
 }
 
@@ -434,7 +486,6 @@ pub fn run() {
                 let _ = win.hide();
             }
 
-            // Build native Windows system tray menu
             let item_show = MenuItem::with_id(app, "tray_show", "Show Window", true, None::<&str>)?;
             let item_settings = MenuItem::with_id(app, "tray_settings", "Settings", true, None::<&str>)?;
             let item_ext = MenuItem::with_id(app, "tray_ext", "Open Extension Folder", true, None::<&str>)?;
@@ -492,13 +543,11 @@ pub fn run() {
             }
             let _ = tray_builder.build(app)?;
 
-            // Start integrated Axum API server on 127.0.0.1:5000
             let srv_state = state_setup.clone();
             tauri::async_runtime::spawn(async move {
                 server::start_server(srv_state, SERVER_PORT).await;
             });
 
-            // Auto-download yt-dlp & FFmpeg in background on first launch if missing
             let tools_state = state_setup.clone();
             let current_tools = tools_state.get_tools_status();
             if !current_tools.ytdlp_ready || !current_tools.ffmpeg_ready {

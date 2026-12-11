@@ -3,11 +3,27 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter, Manager};
 
-use crate::models::{AppSettings, DownloadRecord, HistoryEntry, ToolsStatus};
+use crate::models::{AppSettings, DownloadRecord, HistoryEntry, ProbeResult, ToolsStatus};
 use crate::paths;
+
+const PROBE_CACHE_TTL_SECS: u64 = 480;
+
+pub fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+#[derive(Debug, Clone)]
+pub struct CachedProbe {
+    pub result: ProbeResult,
+    pub cached_at: Instant,
+}
 
 pub struct ControlHandle {
     pub pause: AtomicBool,
@@ -68,14 +84,31 @@ pub struct AppState {
     pub tools: Mutex<ToolsStatus>,
     pub tools_lock: tokio::sync::Mutex<()>,
     pub app_handle: Mutex<Option<AppHandle>>,
+    pub http_client: reqwest::Client,
+    pub probe_cache: Mutex<HashMap<String, CachedProbe>>,
+    pub probe_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl AppState {
     pub fn new(data_dir: PathBuf) -> Arc<Self> {
         let _ = fs::create_dir_all(&data_dir);
+        // Clean up any leftover probe cache temp files from previous session
+        let probe_dir = data_dir.join("probe_cache");
+        let _ = fs::remove_dir_all(&probe_dir);
+        let _ = fs::create_dir_all(&probe_dir);
+
         let settings = load_settings_from_disk(&data_dir);
         let (downloads_map, order, max_id) = load_queue_from_disk(&data_dir);
         let history = load_history_from_disk(&data_dir);
+
+        let http_client = reqwest::Client::builder()
+            .connect_timeout(Duration::from_secs(20))
+            .pool_max_idle_per_host(16)
+            .pool_idle_timeout(Duration::from_secs(90))
+            .tcp_nodelay(true)
+            .redirect(reqwest::redirect::Policy::limited(10))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new());
 
         Arc::new(Self {
             data_dir,
@@ -88,7 +121,81 @@ impl AppState {
             tools: Mutex::new(ToolsStatus::default()),
             tools_lock: tokio::sync::Mutex::new(()),
             app_handle: Mutex::new(None),
+            http_client,
+            probe_cache: Mutex::new(HashMap::new()),
+            probe_locks: Mutex::new(HashMap::new()),
         })
+    }
+
+    pub fn probe_cache_dir(&self) -> PathBuf {
+        let dir = self.data_dir.join("probe_cache");
+        let _ = fs::create_dir_all(&dir);
+        dir
+    }
+
+    pub fn get_probe_lock(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        let mut map = self.probe_locks.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() > 128 {
+            map.retain(|_, v| Arc::strong_count(v) > 1);
+        }
+        map.entry(key.to_string())
+            .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
+            .clone()
+    }
+
+    pub fn get_cached_probe(&self, key: &str) -> Option<ProbeResult> {
+        let mut map = self.probe_cache.lock().ok()?;
+        let entry = map.get(key)?;
+        if entry.cached_at.elapsed() > Duration::from_secs(PROBE_CACHE_TTL_SECS) {
+            if let Some(old) = map.remove(key) {
+                if let Some(p) = old.result.info_json_path {
+                    let _ = fs::remove_file(p);
+                }
+            }
+            return None;
+        }
+        Some(entry.result.clone())
+    }
+
+    pub fn set_cached_probe(&self, key: String, result: ProbeResult) {
+        let Ok(mut map) = self.probe_cache.lock() else {
+            return;
+        };
+        if map.len() >= 64 {
+            let expired: Vec<String> = map
+                .iter()
+                .filter(|(_, v)| v.cached_at.elapsed() > Duration::from_secs(PROBE_CACHE_TTL_SECS))
+                .map(|(k, _)| k.clone())
+                .collect();
+            for k in expired {
+                if let Some(old) = map.remove(&k) {
+                    if let Some(p) = old.result.info_json_path {
+                        let _ = fs::remove_file(p);
+                    }
+                }
+            }
+        }
+        if let Some(prev) = map.insert(
+            key,
+            CachedProbe {
+                result,
+                cached_at: Instant::now(),
+            },
+        ) {
+            if let Some(p) = prev.result.info_json_path {
+                let _ = fs::remove_file(p);
+            }
+        }
+    }
+
+    pub fn invalidate_cached_probe(&self, key: &str) {
+        if let Ok(mut map) = self.probe_cache.lock() {
+            if let Some(old) = map.remove(key) {
+                if let Some(p) = old.result.info_json_path {
+                    let _ = fs::remove_file(p);
+                }
+            }
+        }
     }
 
     pub fn set_app_handle(&self, handle: AppHandle) {
@@ -175,7 +282,7 @@ impl AppState {
         if let Ok(mut order) = self.download_order.lock() {
             order.insert(0, id);
         }
-        if rec.status != "awaiting_confirm" {
+        if rec.status != "awaiting_confirm" && !rec.incognito {
             self.save_queue();
         }
         self.emit_downloads_changed();
@@ -208,7 +315,9 @@ impl AppState {
             f(rec);
             rec.clone()
         };
-        self.save_queue();
+        if !updated.incognito {
+            self.save_queue();
+        }
         self.emit_downloads_changed();
         Some(updated)
     }
@@ -266,10 +375,11 @@ impl AppState {
     }
 
     pub fn save_queue(&self) {
+        // Never persist awaiting_confirm or incognito records to queue.json
         let items: Vec<DownloadRecord> = self
             .list_downloads()
             .into_iter()
-            .filter(|r| r.status != "awaiting_confirm")
+            .filter(|r| r.status != "awaiting_confirm" && !r.incognito)
             .collect();
         save_json_atomic(&paths::queue_path(&self.data_dir), &items);
     }
@@ -370,7 +480,7 @@ fn sanitize_settings(s: &mut AppSettings) {
     if !matches!(s.theme.as_str(), "Light" | "Dark" | "System") {
         s.theme = "Light".to_string();
     }
-    s.segments = s.segments.clamp(1, 8);
+    s.segments = s.segments.clamp(1, 16);
 }
 
 fn load_settings_from_disk(data_dir: &PathBuf) -> AppSettings {
@@ -397,7 +507,7 @@ fn load_queue_from_disk(data_dir: &PathBuf) -> (HashMap<u64, DownloadRecord>, Ve
     };
     for val in arr {
         if let Ok(mut rec) = serde_json::from_value::<DownloadRecord>(val) {
-            if rec.status == "awaiting_confirm" || rec.url.trim().is_empty() {
+            if rec.status == "awaiting_confirm" || rec.incognito || rec.url.trim().is_empty() {
                 continue;
             }
             if matches!(

@@ -1,5 +1,5 @@
 use std::fs::{self, OpenOptions};
-use std::io::{Seek, SeekFrom, Write};
+use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -8,7 +8,10 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use futures_util::StreamExt;
-use reqwest::header::{HeaderMap, HeaderValue, ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, COOKIE, RANGE, REFERER, USER_AGENT};
+use reqwest::header::{
+    HeaderMap, HeaderValue, ACCEPT_RANGES, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_RANGE,
+    CONTENT_TYPE, COOKIE, RANGE, REFERER, USER_AGENT,
+};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use url::Url;
@@ -16,7 +19,7 @@ use url::Url;
 use crate::classify;
 use crate::models::{DownloadRecord, HistoryEntry, ProbeResult};
 use crate::paths;
-use crate::state::{AppState, ControlHandle};
+use crate::state::{now_ms, AppState, ControlHandle};
 use crate::tools;
 
 const DEFAULT_UA: &str =
@@ -36,13 +39,13 @@ struct PartMeta {
     segments: Vec<SegmentState>,
 }
 
-fn build_http_client(timeout_secs: u64) -> reqwest::Client {
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(20))
-        .timeout(Duration::from_secs(timeout_secs))
-        .redirect(reqwest::redirect::Policy::limited(10))
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new())
+pub fn probe_cache_key(url: &str, media_url: &str, incognito: bool) -> String {
+    format!(
+        "{}|{}|{}",
+        url.trim(),
+        media_url.trim(),
+        if incognito { "inc" } else { "std" }
+    )
 }
 
 fn build_request_headers(
@@ -50,6 +53,8 @@ fn build_request_headers(
     target_url: &str,
     referer: &str,
     user_agent: &str,
+    incognito: bool,
+    session_cookies: &str,
 ) -> HeaderMap {
     let mut headers = HeaderMap::new();
     let ua = if user_agent.trim().is_empty() {
@@ -65,21 +70,37 @@ fn build_request_headers(
             headers.insert(REFERER, v);
         }
     }
-    if let Some(cookie_hdr) = build_cookie_header(data_dir, target_url) {
-        if let Ok(v) = HeaderValue::from_str(&cookie_hdr) {
+    let cookie_hdr = if incognito {
+        if session_cookies.trim().is_empty() {
+            None
+        } else {
+            build_cookie_header_from_raw(session_cookies, target_url)
+        }
+    } else if !session_cookies.trim().is_empty() {
+        build_cookie_header_from_raw(session_cookies, target_url)
+            .or_else(|| build_cookie_header_from_file(data_dir, target_url))
+    } else {
+        build_cookie_header_from_file(data_dir, target_url)
+    };
+    if let Some(hdr) = cookie_hdr {
+        if let Ok(v) = HeaderValue::from_str(&hdr) {
             headers.insert(COOKIE, v);
         }
     }
     headers
 }
 
-fn build_cookie_header(data_dir: &Path, target_url: &str) -> Option<String> {
+fn build_cookie_header_from_file(data_dir: &Path, target_url: &str) -> Option<String> {
+    let raw = fs::read_to_string(paths::cookies_path(data_dir)).ok()?;
+    build_cookie_header_from_raw(&raw, target_url)
+}
+
+fn build_cookie_header_from_raw(raw: &str, target_url: &str) -> Option<String> {
     let parsed = Url::parse(target_url).ok()?;
     let host = parsed.host_str()?.to_lowercase();
     let req_path = parsed.path();
     let is_https = parsed.scheme() == "https";
 
-    let raw = fs::read_to_string(paths::cookies_path(data_dir)).ok()?;
     let mut pairs = Vec::new();
     for line in raw.lines() {
         let trimmed = line.trim();
@@ -180,6 +201,19 @@ fn split_stem_ext(filename: &str) -> (String, String) {
     (classify::sanitize_filename(cleaned), String::new())
 }
 
+fn strip_redundant_media_ext(name: &str) -> String {
+    let trimmed = name.trim();
+    let lower = trimmed.to_lowercase();
+    for ext in [
+        ".mp4", ".mkv", ".webm", ".mov", ".m4v", ".avi", ".mp3", ".m4a", ".wav", ".flac", ".ogg",
+    ] {
+        if lower.ends_with(ext) && trimmed.len() > ext.len() {
+            return trimmed[..trimmed.len() - ext.len()].trim().to_string();
+        }
+    }
+    trimmed.to_string()
+}
+
 fn ensure_unique_path(folder: &Path, stem: &str, ext: &str) -> PathBuf {
     let safe_stem = classify::sanitize_filename(stem);
     let safe_ext = ext.trim().trim_start_matches('.').to_lowercase();
@@ -208,13 +242,60 @@ fn ensure_unique_path(folder: &Path, stem: &str, ext: &str) -> PathBuf {
     }
 }
 
-pub async fn probe_resource(
+/// Deduplicated, cached metadata pre-probe so metadata reading completes BEFORE
+/// the user clicks Start Download — enabling instant download start.
+#[allow(clippy::too_many_arguments)]
+pub async fn probe_resource_cached(
     state: &Arc<AppState>,
     url: &str,
     media_url: &str,
     page_title: &str,
     referer: &str,
     user_agent: &str,
+    incognito: bool,
+    session_cookies: &str,
+) -> ProbeResult {
+    let key = probe_cache_key(url, media_url, incognito);
+    if let Some(hit) = state.get_cached_probe(&key) {
+        return hit;
+    }
+
+    let lock = state.get_probe_lock(&key);
+    let _guard = lock.lock().await;
+
+    // Re-check after acquiring per-URL lock in case background pre-probe just finished
+    if let Some(hit) = state.get_cached_probe(&key) {
+        return hit;
+    }
+
+    let res = probe_resource_uncached(
+        state,
+        url,
+        media_url,
+        page_title,
+        referer,
+        user_agent,
+        incognito,
+        session_cookies,
+    )
+    .await;
+
+    if res.ok {
+        state.set_cached_probe(key, res.clone());
+    }
+    res
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn probe_resource_uncached(
+    state: &Arc<AppState>,
+    url: &str,
+    media_url: &str,
+    page_title: &str,
+    referer: &str,
+    user_agent: &str,
+    incognito: bool,
+    session_cookies: &str,
 ) -> ProbeResult {
     let trimmed = url.trim();
     if trimmed.is_empty() {
@@ -242,6 +323,7 @@ pub async fn probe_resource(
             duration: String::new(),
             stream_info: "Embedded Data URI".to_string(),
             resumable: false,
+            ..Default::default()
         };
     }
 
@@ -251,7 +333,17 @@ pub async fn probe_resource(
 
     if is_dedicated || is_direct_stream {
         if let Some(ytdlp_path) = tools::find_ytdlp(&state.data_dir) {
-            if let Some(res) = probe_with_ytdlp(&state.data_dir, &ytdlp_path, trimmed, referer, user_agent).await {
+            if let Some(res) = probe_with_ytdlp(
+                state,
+                &ytdlp_path,
+                trimmed,
+                referer,
+                user_agent,
+                incognito,
+                session_cookies,
+            )
+            .await
+            {
                 return res;
             }
         }
@@ -270,6 +362,7 @@ pub async fn probe_resource(
             duration: String::new(),
             stream_info: "Video extractor ready".to_string(),
             resumable: true,
+            ..Default::default()
         };
     }
 
@@ -279,54 +372,78 @@ pub async fn probe_resource(
         trimmed
     };
 
-    let client = build_http_client(15);
-    let headers = build_request_headers(&state.data_dir, target, referer, user_agent);
+    let client = &state.http_client;
+    let headers = build_request_headers(
+        &state.data_dir,
+        target,
+        referer,
+        user_agent,
+        incognito,
+        session_cookies,
+    );
 
-    let mut resp = match client.head(target).headers(headers.clone()).send().await {
-        Ok(r) if r.status().is_success() => Some(r),
+    // Single Range: bytes=0-0 GET request returns Content-Range (total_bytes), Accept-Ranges,
+    // Content-Type, Content-Disposition, AND final redirected URL in ONE roundtrip!
+    let mut range_headers = headers.clone();
+    range_headers.insert(RANGE, HeaderValue::from_static("bytes=0-0"));
+
+    let mut resp = match client
+        .get(target)
+        .headers(range_headers)
+        .timeout(Duration::from_secs(14))
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() || r.status().as_u16() == 206 => Some(r),
         _ => None,
     };
 
-    let need_range_fallback = match &resp {
-        None => true,
-        Some(r) => r.headers().get(CONTENT_LENGTH).is_none(),
-    };
-
-    if need_range_fallback {
-        let mut range_headers = headers.clone();
-        range_headers.insert(RANGE, HeaderValue::from_static("bytes=0-0"));
-        if let Ok(r) = client.get(target).headers(range_headers).send().await {
-            if r.status().is_success() || r.status().as_u16() == 206 {
+    if resp.is_none() {
+        if let Ok(r) = client
+            .head(target)
+            .headers(headers)
+            .timeout(Duration::from_secs(12))
+            .send()
+            .await
+        {
+            if r.status().is_success() {
                 resp = Some(r);
             }
         }
     }
 
     if let Some(r) = resp {
+        let final_url = r.url().to_string();
+        let status_code = r.status().as_u16();
         let hdrs = r.headers();
         let total_bytes = hdrs
             .get(CONTENT_RANGE)
             .and_then(|v| v.to_str().ok())
             .and_then(parse_content_range_total)
             .or_else(|| {
-                hdrs.get(CONTENT_LENGTH)
-                    .and_then(|v| v.to_str().ok())
-                    .and_then(|s| s.parse::<u64>().ok())
+                if status_code == 200 {
+                    hdrs.get(CONTENT_LENGTH)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|s| s.parse::<u64>().ok())
+                } else {
+                    None
+                }
             })
             .unwrap_or(0);
 
-        let accept_ranges = hdrs
-            .get(ACCEPT_RANGES)
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.to_lowercase().contains("bytes"))
-            .unwrap_or(false)
-            || r.status().as_u16() == 206;
+        let accept_ranges = status_code == 206
+            || hdrs
+                .get(ACCEPT_RANGES)
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.to_lowercase().contains("bytes"))
+                .unwrap_or(false);
 
         let mime = hdrs
             .get(CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
-            .unwrap_or("");
-        let (mime_cat, mime_ext) = classify::classify_mime(mime);
+            .unwrap_or("")
+            .to_string();
+        let (mime_cat, mime_ext) = classify::classify_mime(&mime);
 
         let disp_name = hdrs
             .get(CONTENT_DISPOSITION)
@@ -344,11 +461,12 @@ pub async fn probe_resource(
         let mut final_ext = if !init_ext.is_empty() {
             init_ext
         } else {
-            mime_ext
+            let f_ext = classify::extract_ext_from_url(&final_url, true);
+            if !f_ext.is_empty() { f_ext } else { mime_ext }
         };
 
-        let stem = if let Some(dn) = disp_name {
-            let (s, e) = split_stem_ext(&dn);
+        let stem = if let Some(dn) = &disp_name {
+            let (s, e) = split_stem_ext(dn);
             if !e.is_empty() {
                 final_ext = e.clone();
                 if let Some(c) = classify::classify_ext(&e) {
@@ -357,15 +475,21 @@ pub async fn probe_resource(
             }
             s
         } else {
-            classify::pick_direct_filename("", page_title, target)
+            classify::pick_direct_filename("", page_title, &final_url)
         };
 
-        // If Content-Type is text/html and no direct file extension, treat as web video/page via yt-dlp
         if mime.to_lowercase().contains("text/html") && final_ext.is_empty() {
             if let Some(ytdlp_path) = tools::find_ytdlp(&state.data_dir) {
-                if let Some(res) =
-                    probe_with_ytdlp(&state.data_dir, &ytdlp_path, trimmed, referer, user_agent)
-                        .await
+                if let Some(res) = probe_with_ytdlp(
+                    state,
+                    &ytdlp_path,
+                    trimmed,
+                    referer,
+                    user_agent,
+                    incognito,
+                    session_cookies,
+                )
+                .await
                 {
                     return res;
                 }
@@ -394,6 +518,10 @@ pub async fn probe_resource(
             duration: String::new(),
             stream_info,
             resumable: accept_ranges && total_bytes > 0,
+            final_url,
+            content_type: mime,
+            disp_filename: disp_name.unwrap_or_default(),
+            info_json_path: None,
         };
     }
 
@@ -412,6 +540,7 @@ pub async fn probe_resource(
         duration: String::new(),
         stream_info: String::new(),
         resumable: false,
+        ..Default::default()
     }
 }
 
@@ -427,12 +556,15 @@ fn apply_ytdlp_js_runtime_args(cmd: &mut tokio::process::Command, data_dir: &Pat
     cmd.args(["--remote-components", "ejs:github"]);
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn probe_with_ytdlp(
-    data_dir: &Path,
+    state: &Arc<AppState>,
     ytdlp_path: &Path,
     url: &str,
     referer: &str,
     user_agent: &str,
+    incognito: bool,
+    session_cookies: &str,
 ) -> Option<ProbeResult> {
     let mut cmd = tokio::process::Command::new(ytdlp_path);
     cmd.env("PYTHONUTF8", "1")
@@ -445,12 +577,27 @@ async fn probe_with_ytdlp(
         "--color",
         "no_color",
     ]);
-    apply_ytdlp_js_runtime_args(&mut cmd, data_dir);
-    let (has_cookies, _) = paths::cookies_status(data_dir);
-    if has_cookies {
-        cmd.arg("--cookies").arg(paths::cookies_path(data_dir));
+    apply_ytdlp_js_runtime_args(&mut cmd, &state.data_dir);
+
+    // Ephemeral temp cookie file when probing inside Incognito
+    let mut temp_cookie_path: Option<PathBuf> = None;
+    if incognito {
+        if !session_cookies.trim().is_empty() {
+            let tmp = state
+                .probe_cache_dir()
+                .join(format!("inc_probe_ck_{}.txt", uuid::Uuid::new_v4()));
+            if fs::write(&tmp, session_cookies).is_ok() {
+                cmd.arg("--cookies").arg(&tmp);
+                temp_cookie_path = Some(tmp);
+            }
+        }
+    } else {
+        let (has_cookies, _) = paths::cookies_status(&state.data_dir);
+        if has_cookies {
+            cmd.arg("--cookies").arg(paths::cookies_path(&state.data_dir));
+        }
     }
-    // Never override YouTube's internal client User-Agent/Referer (breaks YouTube formats)
+
     if !classify::is_youtube_host(url) {
         if !referer.trim().is_empty() {
             cmd.arg("--referer").arg(referer.trim());
@@ -464,25 +611,35 @@ async fn probe_with_ytdlp(
     #[cfg(windows)]
     cmd.creation_flags(paths::CREATE_NO_WINDOW);
 
-    let out = tokio::time::timeout(Duration::from_secs(20), cmd.output())
-        .await
-        .ok()?
-        .ok()?;
+    let out = tokio::time::timeout(Duration::from_secs(24), cmd.output()).await;
+    if let Some(tmp) = temp_cookie_path {
+        let _ = fs::remove_file(tmp);
+    }
+
+    let out = out.ok()?.ok()?;
     if !out.status.success() {
         return None;
     }
+
     let val: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+
+    // Save UTF-8 (no BOM) info JSON so Start Download can pass --load-info-json and skip re-extracting!
+    let info_path = state
+        .probe_cache_dir()
+        .join(format!("info_{}.info.json", uuid::Uuid::new_v4()));
+    let info_json_path = if fs::write(&info_path, &out.stdout).is_ok() {
+        Some(info_path.to_string_lossy().to_string())
+    } else {
+        None
+    };
+
     let title = val
         .get("title")
         .and_then(|v| v.as_str())
         .unwrap_or("video")
         .to_string();
     let duration_secs = val.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
-    let total_bytes = val
-        .get("filesize")
-        .or_else(|| val.get("filesize_approx"))
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
+    let total_bytes = estimate_ytdlp_filesize(&val);
     let ext = val
         .get("ext")
         .and_then(|v| v.as_str())
@@ -512,7 +669,37 @@ async fn probe_with_ytdlp(
         },
         stream_info: parts.join(" • "),
         resumable: true,
+        final_url: url.to_string(),
+        content_type: String::new(),
+        disp_filename: String::new(),
+        info_json_path,
     })
+}
+
+fn estimate_ytdlp_filesize(val: &serde_json::Value) -> u64 {
+    if let Some(s) = val
+        .get("filesize")
+        .or_else(|| val.get("filesize_approx"))
+        .and_then(|v| v.as_u64())
+    {
+        if s > 0 {
+            return s;
+        }
+    }
+    if let Some(arr) = val.get("requested_formats").and_then(|v| v.as_array()) {
+        let sum: u64 = arr
+            .iter()
+            .filter_map(|f| {
+                f.get("filesize")
+                    .or_else(|| f.get("filesize_approx"))
+                    .and_then(|v| v.as_u64())
+            })
+            .sum();
+        if sum > 0 {
+            return sum;
+        }
+    }
+    0
 }
 
 pub fn spawn_download(state: Arc<AppState>, id: u64, is_resume: bool) {
@@ -522,11 +709,16 @@ pub fn spawn_download(state: Arc<AppState>, id: u64, is_resume: bool) {
     let ctrl = ControlHandle::new();
     state.set_control(id, ctrl.clone());
 
+    let ts = now_ms();
     state.update_download_persist(id, |rec| {
         rec.status = "starting".to_string();
         rec.error.clear();
         rec.speed.clear();
         rec.eta.clear();
+        if rec.started_at_ms == 0 || !is_resume {
+            rec.started_at_ms = ts;
+        }
+        rec.finished_at_ms = 0;
     });
 
     let state_task = state.clone();
@@ -636,7 +828,9 @@ async fn handle_data_uri(state: &Arc<AppState>, id: u64, rec: &DownloadRecord, s
     }
 
     let final_path = maybe_convert_media(state, &raw_path, &cat, &src_ext, &rec.format).await;
-    let size = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(bytes.len() as u64);
+    let size = fs::metadata(&final_path)
+        .map(|m| m.len())
+        .unwrap_or(bytes.len() as u64);
     mark_completed(state, id, final_path, size);
 }
 
@@ -648,7 +842,7 @@ async fn run_direct_http_download(
     ctrl: Arc<ControlHandle>,
     is_resume: bool,
 ) {
-    let target_url = if !rec.media_url.trim().is_empty()
+    let mut target_url = if !rec.media_url.trim().is_empty()
         && !classify::has_dedicated_extractor(&rec.url)
         && rec.category == "video"
     {
@@ -657,52 +851,82 @@ async fn run_direct_http_download(
         rec.url.trim().to_string()
     };
 
-    let client = build_http_client(3600);
-    let headers = build_request_headers(&state.data_dir, &target_url, &rec.referer, &rec.user_agent);
+    let client = &state.http_client;
+    let headers = build_request_headers(
+        &state.data_dir,
+        &target_url,
+        &rec.referer,
+        &rec.user_agent,
+        rec.incognito,
+        &rec.session_cookies_txt,
+    );
 
-    // Quick probe to determine total size, range support, filename & content-type
+    // Use cached pre-probe metadata immediately (ZERO waiting on Start Download!)
+    let cache_key = probe_cache_key(&rec.url, &rec.media_url, rec.incognito);
+    let cached = state.get_cached_probe(&cache_key);
+
     let mut total_bytes = rec.total_bytes;
-    let mut accept_ranges = false;
+    let mut accept_ranges = rec.resumable;
     let mut content_type = String::new();
     let mut disp_filename: Option<String> = None;
 
-    let mut range_headers = headers.clone();
-    range_headers.insert(RANGE, HeaderValue::from_static("bytes=0-0"));
-    if let Ok(probe_resp) = client.get(&target_url).headers(range_headers).send().await {
-        if probe_resp.status().is_success() || probe_resp.status().as_u16() == 206 {
-            let hdrs = probe_resp.headers();
-            if let Some(cr) = hdrs.get(CONTENT_RANGE).and_then(|v| v.to_str().ok()) {
-                if let Some(t) = parse_content_range_total(cr) {
-                    total_bytes = t;
+    if let Some(p) = cached.filter(|p| p.ok && (!p.content_type.is_empty() || p.total_bytes > 0)) {
+        if !p.final_url.is_empty() {
+            target_url = p.final_url;
+        }
+        if p.total_bytes > 0 {
+            total_bytes = p.total_bytes;
+        }
+        accept_ranges = p.resumable;
+        content_type = p.content_type;
+        if !p.disp_filename.is_empty() {
+            disp_filename = Some(p.disp_filename);
+        }
+    } else {
+        let mut range_headers = headers.clone();
+        range_headers.insert(RANGE, HeaderValue::from_static("bytes=0-0"));
+        if let Ok(probe_resp) = client
+            .get(&target_url)
+            .headers(range_headers)
+            .timeout(Duration::from_secs(15))
+            .send()
+            .await
+        {
+            if probe_resp.status().is_success() || probe_resp.status().as_u16() == 206 {
+                target_url = probe_resp.url().to_string();
+                let hdrs = probe_resp.headers();
+                if let Some(cr) = hdrs.get(CONTENT_RANGE).and_then(|v| v.to_str().ok()) {
+                    if let Some(t) = parse_content_range_total(cr) {
+                        total_bytes = t;
+                    }
+                } else if probe_resp.status().as_u16() == 200 {
+                    if let Some(cl) = hdrs
+                        .get(CONTENT_LENGTH)
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|s| s.parse::<u64>().ok())
+                    {
+                        total_bytes = cl;
+                    }
                 }
-            } else if probe_resp.status().as_u16() == 200 {
-                if let Some(cl) = hdrs
-                    .get(CONTENT_LENGTH)
+                accept_ranges = probe_resp.status().as_u16() == 206
+                    || hdrs
+                        .get(ACCEPT_RANGES)
+                        .and_then(|v| v.to_str().ok())
+                        .map(|s| s.to_lowercase().contains("bytes"))
+                        .unwrap_or(false);
+                content_type = hdrs
+                    .get(CONTENT_TYPE)
                     .and_then(|v| v.to_str().ok())
-                    .and_then(|s| s.parse::<u64>().ok())
-                {
-                    total_bytes = cl;
-                }
+                    .unwrap_or("")
+                    .to_string();
+                disp_filename = hdrs
+                    .get(CONTENT_DISPOSITION)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(parse_content_disposition_filename);
             }
-            accept_ranges = probe_resp.status().as_u16() == 206
-                || hdrs
-                    .get(ACCEPT_RANGES)
-                    .and_then(|v| v.to_str().ok())
-                    .map(|s| s.to_lowercase().contains("bytes"))
-                    .unwrap_or(false);
-            content_type = hdrs
-                .get(CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("")
-                .to_string();
-            disp_filename = hdrs
-                .get(CONTENT_DISPOSITION)
-                .and_then(|v| v.to_str().ok())
-                .and_then(parse_content_disposition_filename);
         }
     }
 
-    // If an unknown URL actually resolved to HTML web page, delegate to yt-dlp
     if content_type.to_lowercase().contains("text/html") && rec.detected_ext.is_empty() {
         run_ytdlp_download(state, id, rec, save_dir, ctrl).await;
         return;
@@ -755,8 +979,8 @@ async fn run_direct_http_download(
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| rec.title.clone());
 
-    let segments = rec.segments.clamp(1, 8);
-    let use_multi = accept_ranges && total_bytes >= 2 * 1024 * 1024 && segments > 1;
+    let segments = rec.segments.clamp(1, 16);
+    let use_multi = accept_ranges && total_bytes >= 512 * 1024 && segments > 1;
 
     state.update_download_persist(id, |r| {
         r.status = "downloading".to_string();
@@ -776,7 +1000,7 @@ async fn run_direct_http_download(
         download_multi_segment(
             state,
             id,
-            &client,
+            client,
             &target_url,
             &headers,
             &part_path,
@@ -791,7 +1015,7 @@ async fn run_direct_http_download(
         download_single_stream(
             state,
             id,
-            &client,
+            client,
             &target_url,
             &headers,
             &part_path,
@@ -804,7 +1028,11 @@ async fn run_direct_http_download(
     };
 
     // Automatic single-stream fallback if CDN rejects parallel Range connections
-    if use_multi && matches!(result, Err(TransferStop::Error(_))) && !ctrl.is_paused() && !ctrl.is_cancelled() {
+    if use_multi
+        && matches!(result, Err(TransferStop::Error(_)))
+        && !ctrl.is_paused()
+        && !ctrl.is_cancelled()
+    {
         let _ = fs::remove_file(&meta_path);
         state.update_download_progress(id, |r| {
             r.stream_info = "Rust Native HTTP (Fallback)".to_string();
@@ -812,7 +1040,7 @@ async fn run_direct_http_download(
         result = download_single_stream(
             state,
             id,
-            &client,
+            client,
             &target_url,
             &headers,
             &part_path,
@@ -833,24 +1061,30 @@ async fn run_direct_http_download(
             }
             let final_path =
                 maybe_convert_media(state, &dest_path, &category, &src_ext, &rec.format).await;
-            let size = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(total_bytes);
+            let size = fs::metadata(&final_path)
+                .map(|m| m.len())
+                .unwrap_or(total_bytes);
             mark_completed(state, id, final_path, size);
         }
         Err(TransferStop::Paused) => {
+            let fin = now_ms();
             state.update_download_persist(id, |r| {
                 r.status = "paused".to_string();
                 r.speed.clear();
                 r.eta.clear();
                 r.resumable = true;
+                r.finished_at_ms = fin;
             });
         }
         Err(TransferStop::Cancelled) => {
             let _ = fs::remove_file(&part_path);
             let _ = fs::remove_file(&meta_path);
+            let fin = now_ms();
             state.update_download_persist(id, |r| {
                 r.status = "cancelled".to_string();
                 r.speed.clear();
                 r.eta.clear();
+                r.finished_at_ms = fin;
             });
         }
         Err(TransferStop::Error(msg)) => {
@@ -946,12 +1180,14 @@ async fn download_multi_segment(
         handles.push(tokio::spawn(async move {
             let mut cur = seg.current;
             let end = seg.end;
-            let mut file = OpenOptions::new()
+            let mut raw_file = OpenOptions::new()
                 .write(true)
                 .open(&part_c)
                 .map_err(|e| TransferStop::Error(format!("Open part handle failed: {e}")))?;
-            file.seek(SeekFrom::Start(cur))
+            raw_file
+                .seek(SeekFrom::Start(cur))
                 .map_err(|e| TransferStop::Error(format!("Seek failed: {e}")))?;
+            let mut writer = BufWriter::with_capacity(256 * 1024, raw_file);
 
             let mut req_headers = headers_c;
             let range_val = format!("bytes={cur}-{end}");
@@ -979,6 +1215,7 @@ async fn download_multi_segment(
                     return Err(TransferStop::Cancelled);
                 }
                 if ctrl_c.is_paused() {
+                    let _ = writer.flush();
                     return Err(TransferStop::Paused);
                 }
                 let chunk = chunk_res
@@ -986,7 +1223,8 @@ async fn download_multi_segment(
                 let remaining = (end + 1).saturating_sub(cur) as usize;
                 let write_len = chunk.len().min(remaining);
                 if write_len > 0 {
-                    file.write_all(&chunk[..write_len])
+                    writer
+                        .write_all(&chunk[..write_len])
                         .map_err(|e| TransferStop::Error(format!("Disk write error: {e}")))?;
                     cur += write_len as u64;
                     seg_prog_c[idx].store(cur, Ordering::Relaxed);
@@ -996,12 +1234,13 @@ async fn download_multi_segment(
                     break;
                 }
             }
-            let _ = file.flush();
+            writer
+                .flush()
+                .map_err(|e| TransferStop::Error(format!("Flush error: {e}")))?;
             Ok::<(), TransferStop>(())
         }));
     }
 
-    // Monitor progress & periodically save segment resume metadata
     let state_m = state.clone();
     let ctrl_m = ctrl.clone();
     let total_dl_m = total_downloaded.clone();
@@ -1263,13 +1502,14 @@ async fn run_ytdlp_download(
     }
 
     let Some(ytdlp_path) = ytdlp else {
-        mark_failed(state, id, "yt-dlp.exe is unavailable".to_string());
+        mark_failed(state, id, "yt-dlp binary is unavailable".to_string());
         return;
     };
 
     let spec = classify::build_ytdlp_format_spec(&rec.quality, &rec.format);
     let out_tmpl = if !rec.custom_filename.trim().is_empty() {
-        let safe = classify::sanitize_filename(&rec.custom_filename);
+        let stripped = strip_redundant_media_ext(&rec.custom_filename);
+        let safe = classify::sanitize_filename(&stripped);
         save_dir.join(format!("{safe}.%(ext)s"))
     } else {
         save_dir.join("%(title).150B.%(ext)s")
@@ -1281,31 +1521,56 @@ async fn run_ytdlp_download(
         r.stream_info = format!("{} • {}", rec.quality, rec.format);
     });
 
-    // Build cookie strategies: synced cookies.txt -> browser profile -> none
-    let mut cookie_modes: Vec<CookieMode> = Vec::new();
-    let (has_synced, _) = paths::cookies_status(&state.data_dir);
-    let browser_pref = rec.browser.trim().to_lowercase();
+    // Check if pre-probe already produced a fresh .info.json -> skips webpage/JS challenge!
+    let cache_key = probe_cache_key(&rec.url, &rec.media_url, rec.incognito);
+    let mut cached_info_json = state
+        .get_cached_probe(&cache_key)
+        .and_then(|p| p.info_json_path)
+        .map(PathBuf::from)
+        .filter(|p| p.is_file());
 
-    if has_synced {
-        cookie_modes.push(CookieMode::File(paths::cookies_path(&state.data_dir)));
-    }
-    if browser_pref != "none" {
-        if browser_pref.starts_with("auto") || browser_pref.is_empty() {
-            if let Some(first_b) = paths::detect_browsers().into_iter().next() {
-                cookie_modes.push(CookieMode::Browser(first_b));
+    // Build cookie strategies (strict privacy isolation for Incognito downloads!)
+    let mut cookie_modes: Vec<CookieMode> = Vec::new();
+    let mut ephemeral_incognito_cookie_file: Option<PathBuf> = None;
+
+    if rec.incognito {
+        if !rec.session_cookies_txt.trim().is_empty() {
+            let tmp_ck = state
+                .probe_cache_dir()
+                .join(format!("inc_dl_ck_{}_{}.txt", id, uuid::Uuid::new_v4()));
+            if fs::write(&tmp_ck, &rec.session_cookies_txt).is_ok() {
+                cookie_modes.push(CookieMode::File(tmp_ck.clone()));
+                ephemeral_incognito_cookie_file = Some(tmp_ck);
             }
-        } else {
-            cookie_modes.push(CookieMode::Browser(browser_pref));
         }
+        cookie_modes.push(CookieMode::None);
+    } else {
+        let (has_synced, _) = paths::cookies_status(&state.data_dir);
+        let browser_pref = rec.browser.trim().to_lowercase();
+        if has_synced {
+            cookie_modes.push(CookieMode::File(paths::cookies_path(&state.data_dir)));
+        }
+        if browser_pref != "none" {
+            if browser_pref.starts_with("auto") || browser_pref.is_empty() {
+                if let Some(first_b) = paths::detect_browsers().into_iter().next() {
+                    cookie_modes.push(CookieMode::Browser(first_b));
+                }
+            } else {
+                cookie_modes.push(CookieMode::Browser(browser_pref));
+            }
+        }
+        cookie_modes.push(CookieMode::None);
     }
-    cookie_modes.push(CookieMode::None);
 
     let mut last_err = String::from("Download failed");
     let mut format_relaxed = false;
-    for (attempt, mode) in cookie_modes.iter().enumerate() {
+    let mut attempt_idx = 0usize;
+
+    while attempt_idx < cookie_modes.len() {
         if ctrl.is_cancelled() || ctrl.is_paused() {
             break;
         }
+        let mode = &cookie_modes[attempt_idx];
         let active_spec = if format_relaxed {
             classify::YtDlpFormatSpec {
                 format_selector: "bestvideo+bestaudio/best".to_string(),
@@ -1321,6 +1586,14 @@ async fn run_ytdlp_download(
                 format_sort: spec.format_sort.clone(),
             }
         };
+
+        let tried_cached_info = attempt_idx == 0 && cached_info_json.is_some();
+        let use_info_json = if tried_cached_info {
+            cached_info_json.as_deref()
+        } else {
+            None
+        };
+
         match execute_ytdlp_once(
             state,
             id,
@@ -1330,32 +1603,61 @@ async fn run_ytdlp_download(
             &active_spec,
             &out_tmpl,
             mode,
+            use_info_json,
             ctrl.clone(),
         )
         .await
         {
             Ok(final_path) => {
+                cleanup_incognito_artifacts(
+                    state,
+                    &cache_key,
+                    rec.incognito,
+                    &ephemeral_incognito_cookie_file,
+                );
                 let size = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
                 mark_completed(state, id, final_path, size);
                 return;
             }
             Err(YtDlpStop::Paused) => {
+                cleanup_incognito_artifacts(
+                    state,
+                    &cache_key,
+                    rec.incognito,
+                    &ephemeral_incognito_cookie_file,
+                );
+                let fin = now_ms();
                 state.update_download_persist(id, |r| {
                     r.status = "paused".to_string();
                     r.speed.clear();
                     r.eta.clear();
+                    r.finished_at_ms = fin;
                 });
                 return;
             }
             Err(YtDlpStop::Cancelled) => {
+                cleanup_incognito_artifacts(
+                    state,
+                    &cache_key,
+                    rec.incognito,
+                    &ephemeral_incognito_cookie_file,
+                );
+                let fin = now_ms();
                 state.update_download_persist(id, |r| {
                     r.status = "cancelled".to_string();
                     r.speed.clear();
                     r.eta.clear();
+                    r.finished_at_ms = fin;
                 });
                 return;
             }
             Err(YtDlpStop::Error(err)) => {
+                // If cached --load-info-json failed (e.g. expired stream URL), drop cache & retry same mode live!
+                if tried_cached_info {
+                    cached_info_json = None;
+                    state.invalidate_cached_probe(&cache_key);
+                    continue;
+                }
                 last_err = err.clone();
                 let low = err.to_lowercase();
                 if low.contains("requested format is not available") {
@@ -1369,17 +1671,19 @@ async fn run_ytdlp_download(
                     || low.contains("permission")
                     || low.contains("403")
                     || low.contains("requested format is not available");
-                if !retryable || attempt + 1 >= cookie_modes.len() {
+                attempt_idx += 1;
+                if !retryable || attempt_idx >= cookie_modes.len() {
                     break;
                 }
             }
         }
     }
 
-    // Final safety retry without cookies & relaxed format selector if format error occurred on last attempt
     if !ctrl.is_cancelled()
         && !ctrl.is_paused()
-        && last_err.to_lowercase().contains("requested format is not available")
+        && last_err
+            .to_lowercase()
+            .contains("requested format is not available")
     {
         let fallback_spec = classify::YtDlpFormatSpec {
             format_selector: "bestvideo+bestaudio/best".to_string(),
@@ -1396,30 +1700,61 @@ async fn run_ytdlp_download(
             &fallback_spec,
             &out_tmpl,
             &CookieMode::None,
+            None,
             ctrl.clone(),
         )
         .await
         {
+            cleanup_incognito_artifacts(
+                state,
+                &cache_key,
+                rec.incognito,
+                &ephemeral_incognito_cookie_file,
+            );
             let size = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(0);
             mark_completed(state, id, final_path, size);
             return;
         }
     }
 
+    cleanup_incognito_artifacts(
+        state,
+        &cache_key,
+        rec.incognito,
+        &ephemeral_incognito_cookie_file,
+    );
+
+    let fin = now_ms();
     if ctrl.is_cancelled() {
         state.update_download_persist(id, |r| {
             r.status = "cancelled".to_string();
             r.speed.clear();
             r.eta.clear();
+            r.finished_at_ms = fin;
         });
     } else if ctrl.is_paused() {
         state.update_download_persist(id, |r| {
             r.status = "paused".to_string();
             r.speed.clear();
             r.eta.clear();
+            r.finished_at_ms = fin;
         });
     } else {
         mark_failed(state, id, last_err);
+    }
+}
+
+fn cleanup_incognito_artifacts(
+    state: &Arc<AppState>,
+    cache_key: &str,
+    incognito: bool,
+    ephemeral_cookie: &Option<PathBuf>,
+) {
+    if let Some(p) = ephemeral_cookie {
+        let _ = fs::remove_file(p);
+    }
+    if incognito {
+        state.invalidate_cached_probe(cache_key);
     }
 }
 
@@ -1445,6 +1780,7 @@ async fn execute_ytdlp_once(
     spec: &classify::YtDlpFormatSpec,
     out_tmpl: &Path,
     cookie_mode: &CookieMode,
+    cached_info_json: Option<&Path>,
     ctrl: Arc<ControlHandle>,
 ) -> Result<PathBuf, YtDlpStop> {
     let started_at = std::time::SystemTime::now();
@@ -1452,6 +1788,8 @@ async fn execute_ytdlp_once(
         .data_dir
         .join(format!("ytdlp_final_{}_{}.txt", id, uuid::Uuid::new_v4()));
     let _ = fs::remove_file(&final_marker_file);
+
+    let conc_frags = rec.segments.clamp(4, 16).to_string();
 
     let mut cmd = tokio::process::Command::new(ytdlp_path);
     cmd.env("PYTHONUTF8", "1")
@@ -1464,6 +1802,10 @@ async fn execute_ytdlp_once(
         "--no-playlist",
         "--color",
         "no_color",
+        "--concurrent-fragments",
+        &conc_frags,
+        "--buffer-size",
+        "64K",
         "--retries",
         "10",
         "--fragment-retries",
@@ -1479,10 +1821,12 @@ async fn execute_ytdlp_once(
         "--print",
         "after_move:IDM_FINAL|%(filepath)s",
     ]);
-    // Write lossless UTF-8 final filepath to disk so Windows CP1252 stdout never corrupts Unicode/Japanese/Emoji names
     cmd.args(["--print-to-file", "after_move:%(filepath)s"])
         .arg(&final_marker_file);
-    apply_ytdlp_js_runtime_args(&mut cmd, &state.data_dir);
+
+    if cached_info_json.is_none() {
+        apply_ytdlp_js_runtime_args(&mut cmd, &state.data_dir);
+    }
 
     if let Some(sort) = &spec.format_sort {
         cmd.args(["-S", sort]);
@@ -1508,7 +1852,6 @@ async fn execute_ytdlp_once(
         CookieMode::None => {}
     }
 
-    // Never override YouTube's internal client User-Agent/Referer (breaks YouTube formats)
     if !classify::is_youtube_host(rec.url.trim()) {
         if !rec.referer.trim().is_empty() {
             cmd.args(["--referer", rec.referer.trim()]);
@@ -1518,7 +1861,12 @@ async fn execute_ytdlp_once(
         }
     }
 
-    cmd.arg(rec.url.trim());
+    if let Some(info_path) = cached_info_json {
+        cmd.arg("--load-info-json").arg(info_path);
+    } else {
+        cmd.arg(rec.url.trim());
+    }
+
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     cmd.creation_flags(paths::CREATE_NO_WINDOW);
@@ -1619,9 +1967,10 @@ async fn execute_ytdlp_once(
                     r.speed.clear();
                     r.eta.clear();
                 });
-                if let Some(dest) = extract_quoted_path(t)
-                    .or_else(|| t.strip_prefix("[ExtractAudio] Destination:").map(|s| s.trim().to_string()))
-                {
+                if let Some(dest) = extract_quoted_path(t).or_else(|| {
+                    t.strip_prefix("[ExtractAudio] Destination:")
+                        .map(|s| s.trim().to_string())
+                }) {
                     if !dest.is_empty() {
                         if let Ok(mut guard) = fp_out.lock() {
                             *guard = dest;
@@ -1695,16 +2044,13 @@ async fn execute_ytdlp_once(
     }
 
     if status.success() {
-        // 1. Prefer lossless UTF-8 path written by --print-to-file
         if let Some(p) = marker_path_str {
             return Ok(p);
         }
-        // 2. Fallback to stdout-captured path if it exists on disk
         let captured = final_path.lock().map(|g| g.clone()).unwrap_or_default();
         if !captured.is_empty() && Path::new(&captured).is_file() {
             return Ok(PathBuf::from(captured));
         }
-        // 3. Last resort: find the newest completed file created in save_dir during this run
         if let Some(save_dir) = out_tmpl.parent() {
             if let Some(found) = find_newest_downloaded_file(save_dir, started_at) {
                 return Ok(found);
@@ -1871,7 +2217,10 @@ fn read_last_existing_path_from_marker(marker_file: &Path) -> Option<PathBuf> {
     fallback_non_empty.filter(|p| p.exists())
 }
 
-fn find_newest_downloaded_file(save_dir: &Path, started_at: std::time::SystemTime) -> Option<PathBuf> {
+fn find_newest_downloaded_file(
+    save_dir: &Path,
+    started_at: std::time::SystemTime,
+) -> Option<PathBuf> {
     let cutoff = started_at
         .checked_sub(Duration::from_secs(3))
         .unwrap_or(std::time::UNIX_EPOCH);
@@ -1911,16 +2260,18 @@ fn mark_completed(state: &Arc<AppState>, id: u64, final_path: PathBuf, size_byte
     } else {
         final_path.to_string_lossy().to_string()
     };
-    let final_title = final_path
+    let final_title = Path::new(&out_str)
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .filter(|s| !s.is_empty());
+    let fin = now_ms();
 
     let updated = state.update_download_persist(id, |r| {
         r.status = "completed".to_string();
         r.percent = 100.0;
         r.speed.clear();
         r.eta.clear();
+        r.finished_at_ms = fin;
         if !out_str.is_empty() {
             r.output_path = out_str.clone();
         }
@@ -1934,30 +2285,35 @@ fn mark_completed(state: &Arc<AppState>, id: u64, final_path: PathBuf, size_byte
     });
 
     if let Some(rec) = updated {
-        state.add_history_entry(HistoryEntry {
-            id: uuid::Uuid::new_v4().to_string(),
-            url: rec.url.clone(),
-            title: rec.title.clone(),
-            time: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
-            quality: rec.quality.clone(),
-            format: rec.format.clone(),
-            category: rec.category.clone(),
-            output_path: rec.output_path.clone(),
-            size_bytes: if size_bytes > 0 {
-                size_bytes
-            } else {
-                rec.total_bytes
-            },
-        });
+        // Respect Incognito privacy: never record incognito downloads into persistent history.json
+        if !rec.incognito {
+            state.add_history_entry(HistoryEntry {
+                id: uuid::Uuid::new_v4().to_string(),
+                url: rec.url.clone(),
+                title: rec.title.clone(),
+                time: chrono::Local::now().format("%Y-%m-%d %H:%M").to_string(),
+                quality: rec.quality.clone(),
+                format: rec.format.clone(),
+                category: rec.category.clone(),
+                output_path: rec.output_path.clone(),
+                size_bytes: if size_bytes > 0 {
+                    size_bytes
+                } else {
+                    rec.total_bytes
+                },
+            });
+        }
         state.emit_ui("download:completed", rec);
     }
 }
 
 fn mark_failed(state: &Arc<AppState>, id: u64, err: String) {
+    let fin = now_ms();
     state.update_download_persist(id, |r| {
         r.status = "error".to_string();
         r.error = err;
         r.speed.clear();
         r.eta.clear();
+        r.finished_at_ms = fin;
     });
 }

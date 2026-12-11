@@ -3,7 +3,7 @@ setlocal
 cd /d "%~dp0"
 
 echo ==============================================================
-echo   Building Ilham Download Manager v1.0.3 (Rust + Tauri 2)
+echo   Building Ilham Download Manager v1.0.4 (Rust + Tauri 2)
 echo ==============================================================
 
 where cargo >nul 2>&1
@@ -52,7 +52,7 @@ if errorlevel 1 exit /b 1
 
 echo.
 echo [4/4] Creating portable ZIP release archive...
-powershell -NoProfile -Command "Compress-Archive -Path 'installer_output\IlhamDownloadManager_Setup_1.0.3.exe','dist\IlhamDownloadManager\browser-extension','dist\IlhamDownloadManager\README.txt' -DestinationPath 'installer_output\IlhamDownloadManager_v1.0.3_Windows.zip' -Force"
+powershell -NoProfile -Command "Compress-Archive -Path 'installer_output\IlhamDownloadManager_Setup_1.0.4.exe','dist\IlhamDownloadManager\browser-extension','dist\IlhamDownloadManager\README.txt' -DestinationPath 'installer_output\IlhamDownloadManager_v1.0.4_Windows.zip' -Force"
 
 :done
 echo.

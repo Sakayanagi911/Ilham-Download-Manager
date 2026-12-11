@@ -17,7 +17,7 @@
         <div class="brand-meta">
           <div class="brand-title-row">
             <span class="brand-title" data-i18n="app_title">Ilham Download Manager</span>
-            <span class="version-pill" id="appVersionPill">v1.0.3</span>
+            <span class="version-pill" id="appVersionPill">v1.0.4</span>
           </div>
           <div class="brand-sub" data-i18n="app_subtitle">Rust Native Engine • Multi-Segment &amp; Media Downloader</div>
         </div>
@@ -154,8 +154,11 @@
 
       <div class="modal-body">
         <div class="info-strip" id="confirmProbeStrip">
-          <span id="confirmProbeInfo" data-i18n="cfm_probing">Inspecting link metadata…</span>
-          <span class="cat-badge" id="confirmCatBadge">VIDEO</span>
+          <span id="confirmProbeInfo" data-i18n="cfm_probing">Reading file metadata…</span>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <span class="cat-badge incognito hidden" id="confirmIncognitoBadge">🕵️ INCOGNITO</span>
+            <span class="cat-badge" id="confirmCatBadge">VIDEO</span>
+          </div>
         </div>
 
         <div class="field-col">
@@ -191,6 +194,11 @@
           <label class="field-label" data-i18n="cfm_browser">Browser Cookies</label>
           <select id="cfmBrowser" class="field-select"></select>
         </div>
+
+        <label class="toggle-row" style="padding:8px 12px;border-radius:10px;background:var(--surface-alt);border:1px solid var(--border);">
+          <span style="font-size:12.5px;font-weight:600;" data-i18n="cfm_incognito_toggle">🕵️ Private / Incognito Download (do not save to History)</span>
+          <span class="switch"><input type="checkbox" id="cfmIncognito" /><span class="slider"></span></span>
+        </label>
       </div>
 
       <div class="modal-footer">
@@ -322,9 +330,11 @@
               <select id="setSegments" class="field-select">
                 <option value="1">1x (Single Stream)</option>
                 <option value="2">2x Parallel</option>
-                <option value="4">4x Parallel (Recommended)</option>
+                <option value="4">4x Parallel</option>
                 <option value="6">6x Parallel</option>
-                <option value="8">8x Parallel (Max Speed)</option>
+                <option value="8">8x Parallel (Recommended)</option>
+                <option value="12">12x Parallel (Turbo)</option>
+                <option value="16">16x Parallel (Max Speed)</option>
               </select>
               <div class="field-hint" data-i18n="set_segments_hint">Higher values accelerate large direct files via multi-segment Rust I/O</div>
             </div>
@@ -341,7 +351,7 @@
           <div class="settings-card-title" data-i18n="set_sec_behavior">Behavior &amp; Integration</div>
           <div class="toggle-list">
             <label class="toggle-row">
-              <span data-i18n="set_startup">Launch automatically on desktop login (XDG Autostart)</span>
+              <span data-i18n="set_startup">Launch automatically when Windows starts</span>
               <span class="switch"><input type="checkbox" id="setStartup" /><span class="slider"></span></span>
             </label>
             <label class="toggle-row">

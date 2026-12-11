@@ -98,6 +98,43 @@
       cursor: pointer;
       margin: 0;
     }
+    .incognito-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 14px;
+      background: linear-gradient(135deg, #2E1065, #4C1D95);
+      border-bottom: 1px solid #6D28D9;
+      color: #EDE9FE;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .enable-incognito-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 14px;
+      background: #F5F3FF;
+      border-bottom: 1px solid #DDD6FE;
+      color: #5B21B6;
+      font-size: 10.5px;
+      font-weight: 600;
+    }
+    .enable-incognito-btn {
+      background: #7C3AED;
+      color: #FFFFFF;
+      border: none;
+      border-radius: 7px;
+      padding: 4px 8px;
+      font-size: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .enable-incognito-btn:hover { background: #6D28D9; }
     .status-dot {
       width: 8px; height: 8px;
       border-radius: 50%;
@@ -357,7 +394,7 @@
         <small data-i18n="subtitle">Video, Image, Audio &amp; All Files</small>
       </div>
     </div>
-    <span class="version-badge">Version 1.0.3</span>
+    <span class="version-badge">Version 1.0.4</span>
   </div>
 
   <div class="status-bar">
@@ -369,6 +406,15 @@
     <span data-i18n="intercept">⚡ Redirect all downloads to Ilham DM</span>
     <input type="checkbox" id="interceptToggle" checked>
   </label>
+
+  <div class="incognito-bar" id="incognitoBar">
+    <span data-i18n="incognitoActive">🕵️ Incognito Private Mode • No History Saved</span>
+  </div>
+
+  <div class="enable-incognito-bar" id="enableIncognitoBar">
+    <span data-i18n="enableIncognitoHint">🕵️ Want downloads in Incognito windows?</span>
+    <button type="button" class="enable-incognito-btn" id="enableIncognitoBtn" data-i18n="enableIncognitoBtn">Enable</button>
+  </div>
 
   <div class="body">
     <div class="card">
@@ -427,7 +473,7 @@
   </div>
 
   <div class="footer">
-    Ilham Download Manager • Version 1.0.3 • Rust Native Engine &amp; Auto Cookies
+    Ilham Download Manager • Version 1.0.4 • Rust Native Engine &amp; Incognito Support
   </div>
 
   <script src="popup.js"></script>

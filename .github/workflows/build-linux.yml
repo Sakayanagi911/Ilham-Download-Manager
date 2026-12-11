@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Target GitHub Release tag (e.g. v1.0.3)"
+        description: "Target GitHub Release tag (e.g. v1.0.4)"
         required: false
-        default: "v1.0.3"
+        default: "v1.0.4"
       publish_release:
         description: "Attach Linux assets to GitHub Release"
         type: boolean
@@ -77,7 +77,7 @@ jobs:
       - name: Verify built packages & headless runtime smoke test (Port 5000)
         run: |
           ls -lh installer_output/
-          dpkg-deb --info installer_output/ilham-download-manager_1.0.3_amd64.deb
+          dpkg-deb --info installer_output/ilham-download-manager_1.0.4_amd64.deb
           dbus-run-session -- xvfb-run -a bash -c '
             ./dist/IlhamDownloadManager/IlhamDownloadManager --minimized &
             PID=$!
@@ -86,7 +86,7 @@ jobs:
               if [ -n "$HEALTH" ]; then
                 echo "HEALTH=$HEALTH"
                 echo "$HEALTH" | grep -q "\"status\":\"ok\""
-                echo "$HEALTH" | grep -q "\"version\":\"1.0.3\""
+                echo "$HEALTH" | grep -q "\"version\":\"1.0.4\""
                 echo "$HEALTH" | grep -q "\"engine\":\"rust-tauri\""
                 curl -sf http://127.0.0.1:5000/status >/dev/null
                 curl -sf http://127.0.0.1:5000/settings | grep -q "\"language\":\"en\""
@@ -101,10 +101,10 @@ jobs:
 
       - name: Create combined Linux release bundle ZIP
         run: |
-          (cd installer_output && zip -rq IlhamDownloadManager_v1.0.3_Linux_Bundle.zip \
-            ilham-download-manager_1.0.3_amd64.deb \
-            IlhamDownloadManager-1.0.3-x86_64.AppImage \
-            IlhamDownloadManager_v1.0.3_Linux_x86_64.tar.gz \
+          (cd installer_output && zip -rq IlhamDownloadManager_v1.0.4_Linux_Bundle.zip \
+            ilham-download-manager_1.0.4_amd64.deb \
+            IlhamDownloadManager-1.0.4-x86_64.AppImage \
+            IlhamDownloadManager_v1.0.4_Linux_x86_64.tar.gz \
             README.txt \
             browser-extension)
           ls -lh installer_output/
@@ -112,12 +112,12 @@ jobs:
       - name: Upload Linux build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: ilham-download-manager-linux-v1.0.3
+          name: ilham-download-manager-linux-v1.0.4
           path: |
-            linux/installer_output/ilham-download-manager_1.0.3_amd64.deb
-            linux/installer_output/IlhamDownloadManager-1.0.3-x86_64.AppImage
-            linux/installer_output/IlhamDownloadManager_v1.0.3_Linux_x86_64.tar.gz
-            linux/installer_output/IlhamDownloadManager_v1.0.3_Linux_Bundle.zip
+            linux/installer_output/ilham-download-manager_1.0.4_amd64.deb
+            linux/installer_output/IlhamDownloadManager-1.0.4-x86_64.AppImage
+            linux/installer_output/IlhamDownloadManager_v1.0.4_Linux_x86_64.tar.gz
+            linux/installer_output/IlhamDownloadManager_v1.0.4_Linux_Bundle.zip
 
       - name: Attach Linux packages to GitHub Release (preserving Windows assets)
         if: ${{ github.event_name != 'workflow_dispatch' || github.event.inputs.publish_release == 'true' }}
@@ -130,14 +130,14 @@ jobs:
           elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF_NAME}"
           else
-            TAG="v1.0.3"
+            TAG="v1.0.4"
           fi
 
           ASSETS=(
-            "installer_output/ilham-download-manager_1.0.3_amd64.deb"
-            "installer_output/IlhamDownloadManager-1.0.3-x86_64.AppImage"
-            "installer_output/IlhamDownloadManager_v1.0.3_Linux_x86_64.tar.gz"
-            "installer_output/IlhamDownloadManager_v1.0.3_Linux_Bundle.zip"
+            "installer_output/ilham-download-manager_1.0.4_amd64.deb"
+            "installer_output/IlhamDownloadManager-1.0.4-x86_64.AppImage"
+            "installer_output/IlhamDownloadManager_v1.0.4_Linux_x86_64.tar.gz"
+            "installer_output/IlhamDownloadManager_v1.0.4_Linux_Bundle.zip"
           )
 
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -160,42 +160,42 @@ jobs:
 
           notes = f"""## ⬇️ Ilham Download Manager {tag} (Windows & Linux — Rust + Tauri 2 Edition)
 
-          Major cross-platform rewrite for **Windows (10/11)** and **Linux (`x86_64` / `amd64`)**: rebuilt natively in **Rust + Tauri 2** as an ultra-lightweight **Thin Installer (~5 MB)** — roughly **15–25× smaller** than the Python `v1.0.2` builds (~80–120 MB)!
+          Major speed, browser interception, UI polish, and Incognito privacy upgrade for **Windows (10/11)** and **Linux (`x86_64` / `amd64`)** — powered by our ultra-lightweight **Rust + Tauri 2 Thin Installer (~5 MB)**.
 
           ### ✨ What's New in {tag} (Windows & Linux)
-          - **Native Rust + Tauri 2 Engine:** Compiled native executable powered by `Tokio`, `Axum` (Port `5000`), `Reqwest`, and native WebView (WebView2 on Windows / WebKitGTK on Linux) — instant launch and ultra-low idle tray RAM.
-          - **Multi-Segment Parallel HTTP Downloads (`1x–8x`):** Accelerates large direct files (`ZIP`, `ISO`, `EXE`, `DEB`, `PDF`, direct media) with parallel HTTP byte-range workers, exact `.part.meta.json` resume recovery, and automatic single-stream CDN fallback.
-          - **Auto-Managed Media Engine (`yt-dlp`, `FFmpeg`, & JS Runtime):** Automatically downloads and updates `yt-dlp` and `FFmpeg` (plus `Deno` if no JS runtime is installed) into your local app data folder on first launch, with live progress banner and one-click **Update / Reinstall Engine** in Settings. Direct HTTP & image downloads work immediately!
-          - **Modern YouTube Support:** Automatic JS runtime detection (`node`/`deno`/`bun`/`quickjs`) + `--remote-components ejs:github`, YouTube header protection, H.264 anti-AV1 priority, and lossless UTF-8 filepath tracking (`--print-to-file`).
-          - **Pure-Rust Image Conversion:** Convert downloaded images natively to `PNG`, `JPG`, `WEBP`, `BMP`, `ICO`, or `GIF` with zero external image libraries.
-          - **Native OS Open & Reveal:** Uses Win32 `ShellExecuteW` + `SHOpenFolderAndSelectItems` on Windows and `xdg-open` + DBus `FileManager1.ShowItems` on Linux so special characters (`&`, `#`, `,`, spaces, Japanese/Unicode, Emoji) always open cleanly in the exact folder.
-          - **Full v1.0.2 Feature Parity:** English default + Indonesian / Japanese / Spanish, Light/Dark/System themes, Chibi Mascot UI, Download History with search & filters, draggable floating browser button, cookie sync, and zero stuck confirmation prompts.
+          - **Instant-Start Pre-Probing & Speed Optimization (`1x–16x`):** Background metadata pre-probing starts the instant a link is received (before you click **Start Download**), caching HTTP range metadata and `yt-dlp` info JSON (`--load-info-json`) so downloads begin immediately on click — combined with a pooled HTTP/2 keep-alive client, `8x` default (up to `16x`) parallel segments, `512 KB` multi-segment threshold, `256 KB` write buffers, and `--concurrent-fragments` + `--buffer-size 64K`.
+          - **Strict Browser Download Redirection (Zero Default Fallbacks or Duplicates):** Hardened Manifest V3 interception using synchronous `downloads.pause`, `downloads.onDeterminingFilename` commit holding, URL deduplication between click-intercept & `onCreated`, and automatic completed-file purge (`removeFile` + `erase`) so Chrome/Brave/Edge/Chromium downloads route cleanly to Ilham Download Manager without saving duplicate files.
+          - **Non-Obstructive YouTube & Universal Video Hover Controls:** Excludes YouTube Home/Search/Feed inline hover-preview players so top-right Mute/CC controls are never obstructed; anchors universal website video buttons at top-left (above the video when space permits) with hover-grace lock (button never disappears while dragging or hovering) and a 1-click `✕` hide control; defaults YouTube Shorts button to top-left.
+          - **Exact Completed Filenames & Auto-Close Popup on Open:** Completed downloads across cards, progress modal, history, and browser popup always display the exact saved filename on disk (preventing `.mp4.mp4` duplicates), and clicking **Open** on a completed progress popup automatically closes it so popups never stack.
+          - **Accurate Elapsed Timer Freeze:** Stops the elapsed timer immediately when a download finishes, pauses, cancels, or errors using backend `started_at_ms` / `finished_at_ms` timestamps.
+          - **Incognito / Private Window Download Support:** Full `"incognito": "spanning"` extension support with isolated Incognito `cookieStoreId` reading, a purple **Incognito Private Mode** banner and 1-click **Enable Incognito** helper in the popup, an in-app **Incognito / Private Mode** toggle in the confirmation modal, and strict Rust privacy isolation (Incognito cookies stay in memory / ephemeral temp files and Incognito downloads are never saved to `cookies.txt`, `queue.json`, or `history.json`).
 
           ---
 
           ### 🪟 Windows Downloads (10 / 11)
-          - **`IlhamDownloadManager_Setup_1.0.3.exe`** (`{sz("IlhamDownloadManager_Setup_1.0.3.exe", "~5 MB")}`) — One-click Windows Thin Installer (auto-cleans legacy PyInstaller folders while preserving settings & history).
-          - **`IlhamDownloadManager_v1.0.3_Windows.zip`** (`{sz("IlhamDownloadManager_v1.0.3_Windows.zip", "~4.5 MB")}`) — Windows release bundle (installer + quick guide + `browser-extension/`).
+          - **`IlhamDownloadManager_Setup_1.0.4.exe`** (`{sz("IlhamDownloadManager_Setup_1.0.4.exe", "~5 MB")}`) — One-click Windows Thin Installer.
+          - **`IlhamDownloadManager_v1.0.4_Windows.zip`** (`{sz("IlhamDownloadManager_v1.0.4_Windows.zip", "~4.5 MB")}`) — Windows release bundle (installer + quick guide + `browser-extension/`).
 
           ### 🐧 Linux Downloads (`x86_64` / `amd64`)
-          - **`ilham-download-manager_1.0.3_amd64.deb`** (`{sz("ilham-download-manager_1.0.3_amd64.deb", "~5 MB")}`) — Native Debian / Ubuntu / Linux Mint / Pop!_OS package:
+          - **`ilham-download-manager_1.0.4_amd64.deb`** (`{sz("ilham-download-manager_1.0.4_amd64.deb", "~5 MB")}`) — Native Debian / Ubuntu / Linux Mint / Pop!_OS package:
             ```bash
-            sudo apt install ./ilham-download-manager_1.0.3_amd64.deb
+            sudo apt install ./ilham-download-manager_1.0.4_amd64.deb
             ```
-          - **`IlhamDownloadManager-1.0.3-x86_64.AppImage`** (`{sz("IlhamDownloadManager-1.0.3-x86_64.AppImage", "~6 MB")}`) — Universal portable AppImage:
+          - **`IlhamDownloadManager-1.0.4-x86_64.AppImage`** (`{sz("IlhamDownloadManager-1.0.4-x86_64.AppImage", "~6 MB")}`) — Universal portable AppImage:
             ```bash
-            chmod +x IlhamDownloadManager-1.0.3-x86_64.AppImage
-            ./IlhamDownloadManager-1.0.3-x86_64.AppImage
+            chmod +x IlhamDownloadManager-1.0.4-x86_64.AppImage
+            ./IlhamDownloadManager-1.0.4-x86_64.AppImage
             ```
-          - **`IlhamDownloadManager_v1.0.3_Linux_x86_64.tar.gz`** (`{sz("IlhamDownloadManager_v1.0.3_Linux_x86_64.tar.gz", "~5 MB")}`) — Portable `.tar.gz` archive.
-          - **`IlhamDownloadManager_v1.0.3_Linux_Bundle.zip`** (`{sz("IlhamDownloadManager_v1.0.3_Linux_Bundle.zip", "~15 MB")}`) — Complete Linux bundle (all packages + `README.txt` + `browser-extension/`).
+          - **`IlhamDownloadManager_v1.0.4_Linux_x86_64.tar.gz`** (`{sz("IlhamDownloadManager_v1.0.4_Linux_x86_64.tar.gz", "~5 MB")}`) — Portable `.tar.gz` archive.
+          - **`IlhamDownloadManager_v1.0.4_Linux_Bundle.zip`** (`{sz("IlhamDownloadManager_v1.0.4_Linux_Bundle.zip", "~15 MB")}`) — Complete Linux bundle (all packages + `README.txt` + `browser-extension/`).
 
           ---
 
-          ### 🌐 Browser Extension Installation (Chrome / Brave / Edge / Chromium)
+          ### 🌐 Browser Extension Installation & Incognito Setup (Chrome / Brave / Edge / Chromium)
           1. Open `chrome://extensions` (`brave://extensions`, `edge://extensions`, or `chromium://extensions`).
           2. Enable **Developer mode** (top-right toggle).
-          3. Click **Load unpacked** and select the `browser-extension` folder *(accessible via System Tray -> **Open Extension Folder**, Windows Start Menu -> **Browser Extension Folder**, or `/opt/ilham-download-manager/browser-extension` on Debian/Ubuntu `.deb`)*.
+          3. Click **Load unpacked** (or **Reload** if upgrading from `v1.0.3`) and select the `browser-extension` folder *(accessible via System Tray -> **Open Extension Folder**, Windows Start Menu -> **Browser Extension Folder**, or `/opt/ilham-download-manager/browser-extension` on Debian/Ubuntu `.deb`)*.
+          4. *(Optional — to enable Incognito / Private Window downloads)* Click **Details** on Ilham Download Manager -> turn ON **Allow in Incognito** (or click the **Enable** button inside the extension popup).
           """
           with open("/tmp/relnotes.md", "w", encoding="utf-8") as f:
               f.write(textwrap.dedent(notes))

@@ -32,8 +32,11 @@ const detectedBox = document.getElementById('detectedBox');
 const detectedList = document.getElementById('detectedList');
 const interceptToggle = document.getElementById('interceptToggle');
 const interceptLabel = document.getElementById('interceptLabel');
+const incognitoBar = document.getElementById('incognitoBar');
+const enableIncognitoBar = document.getElementById('enableIncognitoBar');
+const enableIncognitoBtn = document.getElementById('enableIncognitoBtn');
 
-let currentTabContext = { tabId: null, url: '', title: '' };
+let currentTabContext = { tabId: null, url: '', title: '', incognito: false };
 let currentCategory = 'video';
 let currentDetectedExt = '';
 let popupLang = 'en';
@@ -64,6 +67,10 @@ const POPUP_I18N = {
     clearDone: '🧹 Clear',
     serverOnlineCookies: 'Server online ✓ | 🔑 {count} cookies',
     serverOnlineSyncing: 'Server online ✓ | Syncing cookies...',
+    serverOnlineIncognito: 'Server online ✓ | 🕵️ Private Session',
+    incognitoActive: '🕵️ Incognito Private Mode • No History Saved',
+    enableIncognitoHint: '🕵️ Want downloads in Incognito windows?',
+    enableIncognitoBtn: 'Enable',
     serverOffline: 'Server offline — start Ilham Download Manager',
     enterUrlFirst: '⚠️ Enter a URL first!',
     connFailed: '❌ Connection failed!',
@@ -103,6 +110,10 @@ const POPUP_I18N = {
     clearDone: '🧹 Bersihkan',
     serverOnlineCookies: 'Server aktif ✓ | 🔑 {count} cookies',
     serverOnlineSyncing: 'Server aktif ✓ | Menyinkronkan cookies...',
+    serverOnlineIncognito: 'Server aktif ✓ | 🕵️ Sesi Privat',
+    incognitoActive: '🕵️ Mode Incognito Privat • Riwayat Tidak Disimpan',
+    enableIncognitoHint: '🕵️ Ingin unduhan di jendela Incognito?',
+    enableIncognitoBtn: 'Aktifkan',
     serverOffline: 'Server mati — jalankan Ilham Download Manager',
     enterUrlFirst: '⚠️ Masukkan URL terlebih dahulu!',
     connFailed: '❌ Koneksi gagal!',
@@ -142,6 +153,10 @@ const POPUP_I18N = {
     clearDone: '🧹 クリア',
     serverOnlineCookies: 'サーバー接続済み ✓ | 🔑 {count} cookies',
     serverOnlineSyncing: 'サーバー接続済み ✓ | Cookie同期中...',
+    serverOnlineIncognito: 'サーバー接続済み ✓ | 🕵️ シークレット',
+    incognitoActive: '🕵️ シークレットモード • 履歴を保存しません',
+    enableIncognitoHint: '🕵️ シークレットウィンドウでも有効にしますか？',
+    enableIncognitoBtn: '有効化',
     serverOffline: 'サーバー未起動 — Ilham DM を起動してください',
     enterUrlFirst: '⚠️ 先にURLを入力してください！',
     connFailed: '❌ 接続に失敗しました！',
@@ -181,6 +196,10 @@ const POPUP_I18N = {
     clearDone: '🧹 Limpiar',
     serverOnlineCookies: 'Servidor en línea ✓ | 🔑 {count} cookies',
     serverOnlineSyncing: 'Servidor en línea ✓ | Sincronizando cookies...',
+    serverOnlineIncognito: 'Servidor en línea ✓ | 🕵️ Sesión Privada',
+    incognitoActive: '🕵️ Modo Incógnito • Sin guardar historial',
+    enableIncognitoHint: '🕵️ ¿Activar descargas en modo Incógnito?',
+    enableIncognitoBtn: 'Activar',
     serverOffline: 'Servidor desconectado — inicia Ilham DM',
     enterUrlFirst: '⚠️ ¡Ingresa una URL primero!',
     connFailed: '❌ ¡Error de conexión!',
@@ -420,9 +439,11 @@ async function checkServer() {
       if (data.language) applyPopupLanguage(data.language);
       if (typeof data.sound_enabled === 'boolean') popupSoundEnabled = data.sound_enabled;
       statusDot.className = 'status-dot online';
-      statusText.textContent = data.cookies_synced
-        ? tPopup('serverOnlineCookies', { count: data.cookies_count })
-        : tPopup('serverOnlineSyncing');
+      statusText.textContent = currentTabContext.incognito
+        ? tPopup('serverOnlineIncognito')
+        : (data.cookies_synced
+            ? tPopup('serverOnlineCookies', { count: data.cookies_count })
+            : tPopup('serverOnlineSyncing'));
       downloadBtn.disabled = false;
       return true;
     }
@@ -434,6 +455,7 @@ async function checkServer() {
 }
 
 async function syncCookiesNow() {
+  if (currentTabContext.incognito) return;
   try {
     const res = await chrome.runtime.sendMessage({ type: 'SYNC_COOKIES' });
     if (res && res.ok) {
@@ -442,15 +464,47 @@ async function syncCookiesNow() {
   } catch {}
 }
 
+function updateIncognitoBanners(isIncognito) {
+  if (incognitoBar) {
+    incognitoBar.style.display = isIncognito ? 'flex' : 'none';
+  }
+  if (isIncognito) {
+    if (enableIncognitoBar) enableIncognitoBar.style.display = 'none';
+    return;
+  }
+  if (enableIncognitoBar && chrome.extension?.isAllowedIncognitoAccess) {
+    chrome.extension.isAllowedIncognitoAccess((allowed) => {
+      enableIncognitoBar.style.display = allowed ? 'none' : 'flex';
+    });
+  }
+}
+
+if (enableIncognitoBtn) {
+  enableIncognitoBtn.addEventListener('click', () => {
+    playPopupSound('click');
+    const extId = chrome.runtime?.id || '';
+    const target = extId ? `chrome://extensions/?id=${extId}` : 'chrome://extensions/';
+    chrome.tabs.create({ url: target });
+  });
+}
+
 // ─── Fill current tab URL & scan detected media ───
 async function fillCurrentTabUrl() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tab && tab.url && /^https?:\/\//i.test(tab.url)) {
-      currentTabContext = { tabId: tab.id, url: tab.url, title: tab.title || '' };
-      urlInput.value = tab.url;
-      syncMediaModeFromUrl();
-      loadDetectedMedia(tab.id, tab.url, tab.title || '');
+    if (tab) {
+      currentTabContext = {
+        tabId: tab.id,
+        url: /^https?:\/\//i.test(tab.url || '') ? tab.url : '',
+        title: tab.title || '',
+        incognito: Boolean(tab.incognito),
+      };
+      updateIncognitoBanners(currentTabContext.incognito);
+      if (currentTabContext.url) {
+        urlInput.value = currentTabContext.url;
+        syncMediaModeFromUrl();
+        loadDetectedMedia(tab.id, currentTabContext.url, currentTabContext.title);
+      }
     }
   } catch (err) {
     console.error('Cannot get tab URL:', err);
@@ -518,6 +572,7 @@ async function loadDetectedMedia(tabId, pageUrl, pageTitle) {
           detectedExt: m.ext || '',
           quality: qualitySelect.value,
           format: sendFormat,
+          incognito: Boolean(currentTabContext.incognito),
         });
         if (data && data.success) {
           playPopupSound('start');
@@ -561,6 +616,7 @@ downloadBtn.addEventListener('click', async () => {
       detectedExt: currentDetectedExt,
       quality: currentCategory === 'video' ? qualitySelect.value : 'best',
       format: formatSelect.value,
+      incognito: Boolean(currentTabContext.incognito),
     });
 
     if (data && data.success) {
@@ -587,6 +643,13 @@ function escapeHtml(text) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function extractBaseName(pathStr) {
+  if (!pathStr) return '';
+  const cleaned = String(pathStr).replace(/[\\/]+$/, '');
+  const idx = Math.max(cleaned.lastIndexOf('/'), cleaned.lastIndexOf('\\'));
+  return idx >= 0 ? cleaned.slice(idx + 1) : cleaned;
 }
 
 async function loadDownloads() {
@@ -649,10 +712,14 @@ async function loadDownloads() {
         ? `<div class="dl-error">${escapeHtml(dl.error)}</div>`
         : '';
       const shimmerCls = dl.status === 'downloading' ? ' dl-shimmer' : '';
+      const displayName = (dl.status === 'complete' && dl.output_path ? extractBaseName(dl.output_path) : '')
+        || dl.title
+        || 'Loading...';
+      const incTag = dl.incognito ? '🕵️ ' : '';
 
       item.innerHTML = `
         <div class="dl-row">
-          <div class="dl-title">${statusIcon} ${escapeHtml(dl.title || 'Loading...')}</div>
+          <div class="dl-title" title="${escapeHtml(displayName)}">${statusIcon} ${incTag}${escapeHtml(displayName)}</div>
           <div class="dl-actions">${actionsHtml}</div>
         </div>
         <div class="dl-info">${escapeHtml(statusTextLabel)} ${pct} ${escapeHtml(dl.speed || '')}</div>
@@ -691,7 +758,11 @@ downloadsList.addEventListener('click', async (e) => {
     if (action === 'pause') {
       await chrome.runtime.sendMessage({ type: 'PAUSE_DOWNLOAD', downloadId });
     } else if (action === 'resume') {
-      await chrome.runtime.sendMessage({ type: 'RESUME_DOWNLOAD', downloadId });
+      await chrome.runtime.sendMessage({
+        type: 'RESUME_DOWNLOAD',
+        downloadId,
+        incognito: Boolean(currentTabContext.incognito),
+      });
     } else if (action === 'cancel') {
       await chrome.runtime.sendMessage({ type: 'CANCEL_DOWNLOAD', downloadId });
     } else if (action === 'remove') {
@@ -721,10 +792,11 @@ if (interceptToggle) {
 
 // ─── Init ───
 applyPopupLanguage(popupLang);
-checkServer().then((online) => {
-  if (online) syncCookiesNow();
+fillCurrentTabUrl().then(() => {
+  checkServer().then((online) => {
+    if (online && !currentTabContext.incognito) syncCookiesNow();
+  });
 });
 loadDownloads();
-fillCurrentTabUrl();
 setInterval(checkServer, 10000);
 setInterval(loadDownloads, 1500);
